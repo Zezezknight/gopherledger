@@ -5,11 +5,19 @@ package store
 
 import (
 	"gopherledger/internal/domain"
+	"sync"
+	"sync/atomic"
+	"time"
 )
 
 // Store хранит все данные приложения в памяти.
 // Добавьте средства защиты конкурентного доступа самостоятельно.
 type Store struct {
+	// Мьютексы для различных групп
+	userMu    sync.RWMutex
+	ordersMu  sync.RWMutex
+	balanceMu sync.RWMutex
+
 	// users хранит пользователей по их ID
 	users map[int64]*domain.User
 
@@ -31,26 +39,85 @@ type Store struct {
 
 // New создаёт и возвращает новое пустое хранилище.
 func New() *Store {
-	panic("не реализовано")
+	return &Store{
+		users:        make(map[int64]*domain.User),
+		usersByLogin: make(map[string]*domain.User),
+		orders:       make(map[string]*domain.Order),
+		balances:     make(map[int64]*domain.Balance),
+		withdrawals:  make(map[int64][]*domain.Withdrawal),
+	}
 }
 
 // CreateUser добавляет нового пользователя.
 // Возвращает domain.ErrUserExists если логин уже занят.
 func (s *Store) CreateUser(login, passwordHash string) (*domain.User, error) {
-	panic("не реализовано")
+	s.userMu.Lock()
+	defer s.userMu.Unlock()
+
+	if _, exists := s.usersByLogin[login]; exists {
+		return nil, domain.ErrUserExists
+	}
+
+	userID := atomic.AddInt64(&s.nextID, 1)
+
+	newUser := &domain.User{
+		ID:           userID,
+		Login:        login,
+		PasswordHash: passwordHash,
+	}
+	s.users[newUser.ID] = newUser
+	s.usersByLogin[newUser.Login] = newUser
+
+	s.balanceMu.Lock()
+	s.balances[newUser.ID] = &domain.Balance{
+		Current:   0.0,
+		Withdrawn: 0.0,
+	}
+	s.balanceMu.Unlock()
+
+	return newUser, nil
 }
 
 // GetUserByLogin возвращает пользователя по логину.
 // Возвращает domain.ErrUserNotFound если пользователь не найден.
 func (s *Store) GetUserByLogin(login string) (*domain.User, error) {
-	panic("не реализовано")
+	s.userMu.RLock()
+	defer s.userMu.RUnlock()
+
+	user, ok := s.usersByLogin[login]
+	if !ok {
+		return nil, domain.ErrUserNotFound
+	}
+
+	return user, nil
 }
 
 // CreateOrder добавляет новый заказ для пользователя.
 // Возвращает domain.ErrOrderOwnedByUser если этот пользователь уже загружал этот номер.
 // Возвращает domain.ErrOrderExists если номер принадлежит другому пользователю.
 func (s *Store) CreateOrder(userID int64, number string) (*domain.Order, error) {
-	panic("не реализовано")
+	s.ordersMu.Lock()
+	defer s.ordersMu.Unlock()
+
+	if order, exists := s.orders[number]; exists {
+		if order.UserID == userID {
+			return nil, domain.ErrOrderOwnedByUser
+		}
+		return nil, domain.ErrOrderExists
+	}
+
+	orderID := atomic.AddInt64(&s.nextID, 1)
+
+	newOrder := &domain.Order{
+		ID:         orderID,
+		UserID:     userID,
+		Number:     number,
+		Status:     domain.OrderStatusNew,
+		UploadedAt: time.Now(),
+	}
+
+	s.orders[newOrder.Number] = newOrder
+	return newOrder, nil
 }
 
 // GetUserOrders возвращает все заказы пользователя, сначала новые.
