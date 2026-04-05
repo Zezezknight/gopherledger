@@ -6,11 +6,28 @@ package service
 
 import (
 	"context"
+	"log"
 	"math/rand"
 	"time"
 
 	"gopherledger/internal/domain"
+
+	"golang.org/x/sync/errgroup"
 )
+
+type Repository interface {
+	CreateUser(login, passwordHash string) (*domain.User, error)
+	GetUserByLogin(login string) (*domain.User, error)
+
+	CreateOrder(userID int64, number string) (*domain.Order, error)
+	GetUserOrders(userID int64) ([]domain.Order, error)
+	GetOrdersForProcessing() ([]domain.Order, error)
+	UpdateOrderStatus(number, status string, accrual float64) error
+
+	GetBalance(userID int64) (domain.Balance, error)
+	Withdraw(userID int64, orderNumber string, sum float64) error
+	GetWithdrawals(userID int64) ([]domain.Withdrawal, error)
+}
 
 // Service реализует бизнес-логику приложения.
 // Замените поле repo в структуре на свой интерфейс.
@@ -18,12 +35,12 @@ import (
 // processingOrders хранит номера заказов, которые сейчас обрабатываются воркером.
 // Защитите конкурентный доступ к этому полю самостоятельно.
 type Service struct {
-	repo             interface{} // замените на свой интерфейс в структуре
+	repo             Repository // замените на свой интерфейс в структуре
 	processingOrders map[string]bool
 }
 
 // New создаёт Service.
-func New(repo interface{}) *Service {
+func New(repo Repository) *Service {
 	return &Service{
 		repo:             repo,
 		processingOrders: make(map[string]bool),
@@ -118,8 +135,6 @@ func (s *Service) processAllPendingOrders(ctx context.Context) {
 		log.Printf("воркер: ошибка группы: %v", err)
 	}
 }
-
-
 
 // processOrder обрабатывает один заказ. Реализуйте самостоятельно.
 // Используйте вспомогательные функции ниже для генерации случайных значений.
