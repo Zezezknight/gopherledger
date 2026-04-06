@@ -6,19 +6,18 @@ package service
 
 import (
 	"context"
-	crand "crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
 	"log"
-	mrand "math/rand"
+	"math/rand"
 	"strconv"
 	"sync"
 	"time"
 
-	"gopherledger/internal/domain"
-
 	"golang.org/x/sync/errgroup"
+	"gopherledger/internal/auth"
+	"gopherledger/internal/domain"
 )
 
 type Repository interface {
@@ -63,14 +62,14 @@ func New(repo Repository) *Service {
 func (s *Service) RegisterUser(login, password string) (string, error) {
 	passwordHash := hashPassword(password)
 
-	_, err := s.repo.CreateUser(login, passwordHash)
+	user, err := s.repo.CreateUser(login, passwordHash)
 	if err != nil {
 		return "", err
 	}
 
-	token, err := generateToken()
+	token, err := auth.GenerateToken(user.ID)
 	if err != nil {
-		return "", fmt.Errorf("ошибка генерации токена: %w", err)
+		return "", err
 	}
 	return token, nil
 }
@@ -81,27 +80,21 @@ func (s *Service) LoginUser(login, password string) (string, error) {
 	if err != nil {
 		return "", err
 	}
+
 	passwordHash := hashPassword(password)
 	if passwordHash != user.PasswordHash {
 		return "", domain.ErrInvalidPassword
 	}
-	token, err := generateToken()
+
+	token, err := auth.GenerateToken(user.ID)
 	if err != nil {
-		return "", fmt.Errorf("ошибка генерации токена: %w", err)
+		return "", err
 	}
 	return token, nil
 }
 func hashPassword(password string) string {
 	hash := sha256.Sum256([]byte(password))
 	return hex.EncodeToString(hash[:])
-}
-func generateToken() (string, error) {
-	key := make([]byte, 32)
-	if _, err := crand.Read(key); err != nil {
-		return "", err
-	}
-	token := hex.EncodeToString(key)
-	return token, nil
 }
 
 // CreateOrder проверяет номер заказа по алгоритму Луна и сохраняет заказ.
