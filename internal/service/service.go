@@ -9,11 +9,11 @@ import (
 	crand "crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
-	"errors"
 	"fmt"
 	"log"
 	mrand "math/rand"
 	"strconv"
+	"sync"
 	"time"
 
 	"gopherledger/internal/domain"
@@ -105,27 +105,38 @@ func generateToken() (string, error) {
 
 // CreateOrder проверяет номер заказа по алгоритму Луна и сохраняет заказ.
 func (s *Service) CreateOrder(userID int64, number string) (*domain.Order, error) {
-	panic("не реализовано")
+	if !validateLuhn(number) {
+		return nil, domain.ErrInvalidOrder
+	}
+	newOrder, err := s.repo.CreateOrder(userID, number)
+	return newOrder, err
 }
 
 // GetUserOrders возвращает все заказы пользователя.
 func (s *Service) GetUserOrders(userID int64) ([]domain.Order, error) {
-	panic("не реализовано")
+	userOrders, err := s.repo.GetUserOrders(userID)
+	return userOrders, err
 }
 
 // GetBalance возвращает текущий баланс пользователя.
 func (s *Service) GetBalance(userID int64) (domain.Balance, error) {
-	panic("не реализовано")
+	userBalance, err := s.repo.GetBalance(userID)
+	return userBalance, err
 }
 
 // Withdraw проверяет номер заказа по алгоритму Луна и списывает сумму с баланса.
 func (s *Service) Withdraw(userID int64, orderNumber string, sum float64) error {
-	panic("не реализовано")
+	if f := validateLuhn(orderNumber); !f {
+		return domain.ErrInvalidOrder
+	}
+	err := s.repo.Withdraw(userID, orderNumber, sum)
+	return err
 }
 
 // GetWithdrawals возвращает историю списаний пользователя.
 func (s *Service) GetWithdrawals(userID int64) ([]domain.Withdrawal, error) {
-	panic("не реализовано")
+	userWithdrawals, err := s.repo.GetWithdrawals(userID)
+	return userWithdrawals, err
 }
 
 // validateLuhn проверяет контрольную сумму номера заказа по алгоритму Луна.
