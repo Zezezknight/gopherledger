@@ -8,16 +8,16 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
-	"fmt"
 	"log"
 	"math/rand"
 	"strconv"
 	"sync"
 	"time"
 
-	"golang.org/x/sync/errgroup"
 	"gopherledger/internal/auth"
 	"gopherledger/internal/domain"
+
+	"golang.org/x/sync/errgroup"
 )
 
 type Repository interface {
@@ -248,15 +248,15 @@ func (s *Service) processOrder(ctx context.Context, number string) {
 
 // randomAccrual возвращает случайное начисление от 10 до 500 баллов.
 func randomAccrual() float64 {
-	return float64(mrand.Intn(491) + 10)
+	return float64(rand.Intn(491) + 10)
 }
 
 // randomDelay возвращает случайную задержку от 2 до 6 секунд.
 func randomDelay() time.Duration {
-	return time.Duration(mrand.Intn(5)+2) * time.Second
+	return time.Duration(rand.Intn(5)+2) * time.Second
 }
 
 // isInvalid возвращает true примерно в 10% случаев.
 func isInvalid() bool {
-	return mrand.Intn(10) == 0
+	return rand.Intn(10) == 0
 }
