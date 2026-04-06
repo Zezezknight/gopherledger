@@ -42,6 +42,7 @@ type Repository interface {
 // Защитите конкурентный доступ к этому полю самостоятельно.
 type Service struct {
 	repo             Repository // замените на свой интерфейс в структуре
+	ordersMu         sync.RWMutex
 	processingOrders map[string]bool
 }
 
@@ -198,12 +199,28 @@ func (s *Service) StartAccrualWorker(ctx context.Context) {
 // Реализуйте самостоятельно.
 func (s *Service) processAllPendingOrders(ctx context.Context) {
 	// TODO: замените interface{} на свой интерфейс и раскомментируйте
+	orders, _ := s.repo.GetOrdersForProcessing()
 
 	g, gctx := errgroup.WithContext(ctx)
 	g.SetLimit(5)
 
 	// TODO: итерируйтесь по заказам, пропускайте те что уже в обработке,
 	// для остальных запускайте s.processOrder через g.Go
+	for _, order := range orders {
+		s.ordersMu.Lock()
+		num := order.Number
+		if s.processingOrders[num] {
+			s.ordersMu.Unlock()
+			continue
+		}
+		s.processingOrders[num] = true
+		s.ordersMu.Unlock()
+		g.Go(func() error {
+			s.processOrder(gctx, num)
+			return nil
+		})
+
+	}
 
 	if err := g.Wait(); err != nil {
 		log.Printf("воркер: ошибка группы: %v", err)
@@ -213,7 +230,23 @@ func (s *Service) processAllPendingOrders(ctx context.Context) {
 // processOrder обрабатывает один заказ. Реализуйте самостоятельно.
 // Используйте вспомогательные функции ниже для генерации случайных значений.
 func (s *Service) processOrder(ctx context.Context, number string) {
-	panic("не реализовано")
+	defer func() {
+		s.ordersMu.Lock()
+		delete(s.processingOrders, number)
+		s.ordersMu.Unlock()
+	}()
+	select {
+	case <-time.After(randomDelay()):
+	case <-ctx.Done():
+		return
+	}
+
+	if isInvalid() {
+		_ = s.repo.UpdateOrderStatus(number, domain.OrderStatusInvalid, 0)
+		return
+	}
+	accrual := randomAccrual()
+	_ = s.repo.UpdateOrderStatus(number, domain.OrderStatusProcessed, accrual)
 }
 
 // ---------------------------------------------------------------------------
@@ -222,15 +255,15 @@ func (s *Service) processOrder(ctx context.Context, number string) {
 
 // randomAccrual возвращает случайное начисление от 10 до 500 баллов.
 func randomAccrual() float64 {
-	return float64(rand.Intn(491) + 10)
+	return float64(mrand.Intn(491) + 10)
 }
 
 // randomDelay возвращает случайную задержку от 2 до 6 секунд.
 func randomDelay() time.Duration {
-	return time.Duration(rand.Intn(5)+2) * time.Second
+	return time.Duration(mrand.Intn(5)+2) * time.Second
 }
 
 // isInvalid возвращает true примерно в 10% случаев.
 func isInvalid() bool {
-	return rand.Intn(10) == 0
+	return mrand.Intn(10) == 0
 }
