@@ -6,8 +6,14 @@ package service
 
 import (
 	"context"
+	crand "crypto/rand"
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
+	"fmt"
 	"log"
-	"math/rand"
+	mrand "math/rand"
+	"strconv"
 	"time"
 
 	"gopherledger/internal/domain"
@@ -54,12 +60,47 @@ func New(repo Repository) *Service {
 // RegisterUser регистрирует нового пользователя и возвращает токен аутентификации.
 // Хешируйте пароль перед сохранением с помощью crypto/sha256.
 func (s *Service) RegisterUser(login, password string) (string, error) {
-	panic("не реализовано")
+	passwordHash := hashPassword(password)
+
+	_, err := s.repo.CreateUser(login, passwordHash)
+	if err != nil {
+		return "", err
+	}
+
+	token, err := generateToken()
+	if err != nil {
+		return "", fmt.Errorf("ошибка генерации токена: %w", err)
+	}
+	return token, nil
 }
 
 // LoginUser проверяет учётные данные и возвращает токен аутентификации.
 func (s *Service) LoginUser(login, password string) (string, error) {
-	panic("не реализовано")
+	user, err := s.repo.GetUserByLogin(login)
+	if err != nil {
+		return "", err
+	}
+	passwordHash := hashPassword(password)
+	if passwordHash != user.PasswordHash {
+		return "", domain.ErrInvalidPassword
+	}
+	token, err := generateToken()
+	if err != nil {
+		return "", fmt.Errorf("ошибка генерации токена: %w", err)
+	}
+	return token, nil
+}
+func hashPassword(password string) string {
+	hash := sha256.Sum256([]byte(password))
+	return hex.EncodeToString(hash[:])
+}
+func generateToken() (string, error) {
+	key := make([]byte, 32)
+	if _, err := crand.Read(key); err != nil {
+		return "", err
+	}
+	token := hex.EncodeToString(key)
+	return token, nil
 }
 
 // CreateOrder проверяет номер заказа по алгоритму Луна и сохраняет заказ.
@@ -90,7 +131,29 @@ func (s *Service) GetWithdrawals(userID int64) ([]domain.Withdrawal, error) {
 // validateLuhn проверяет контрольную сумму номера заказа по алгоритму Луна.
 // Вызывается при загрузке заказа и при списании баллов.
 func validateLuhn(number string) bool {
-	panic("не реализовано")
+	ordNumber, err := strconv.Atoi(number)
+	if err != nil {
+		return false
+	}
+	return (ordNumber%10+checksum(ordNumber/10))%10 == 0
+}
+func checksum(number int) int {
+	var luhn int
+
+	for i := 0; number > 0; i++ {
+		cur := number % 10
+
+		if i%2 == 0 { // even
+			cur = cur * 2
+			if cur > 9 {
+				cur = cur%10 + cur/10
+			}
+		}
+
+		luhn += cur
+		number = number / 10
+	}
+	return luhn % 10
 }
 
 // ---------------------------------------------------------------------------
