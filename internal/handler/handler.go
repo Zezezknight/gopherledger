@@ -10,8 +10,10 @@ import (
 	"encoding/json"
 	"errors"
 	"gopherledger/internal/domain"
+	"io"
 	"log"
 	"net/http"
+	"strings"
 )
 
 type Provider interface {
@@ -155,18 +157,72 @@ func (h *Handler) Login(w http.ResponseWriter, r *http.Request) {
 // 409 Conflict  - заказ принадлежит другому пользователю.
 // 422 Unprocessable Entity - номер не прошёл проверку Луна.
 func (h *Handler) CreateOrder(w http.ResponseWriter, r *http.Request) {
-	panic("не реализовано")
+	userID, ok := UserIDFromContext(r.Context())
+	if !ok {
+		writeError(w, http.StatusUnauthorized, "UNAUTHORIZED", "в доступе отказано", nil)
+		return
+	}
+	defer r.Body.Close()
+	body, err := io.ReadAll(io.LimitReader(r.Body, 1024))
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "READ_ERROR", "не удалось прочитать номер заказа", err)
+		return
+	}
+	orderNum := string(body)
+	orderNum = strings.TrimSpace(orderNum)
+
+	if orderNum == "" {
+		writeError(w, http.StatusBadRequest, "INVALID_ORDER", "номер заказа не может быть пустым", nil)
+		return
+	}
+
+	_, err = h.svc.CreateOrder(userID, orderNum)
+	if err != nil {
+		if errors.Is(err, domain.ErrOrderExists) {
+			writeError(w, http.StatusConflict, "ORDER_EXISTS", err.Error(), err)
+			return
+		} else if errors.Is(err, domain.ErrOrderOwnedByUser) {
+			w.WriteHeader(http.StatusOK)
+			return
+		} else if errors.Is(err, domain.ErrInvalidOrder) {
+			writeError(w, http.StatusUnprocessableEntity, "INVALID_ORDER", err.Error(), err)
+			return
+		}
+		writeError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "ошибка сервера", err)
+		return
+	}
+	w.WriteHeader(http.StatusAccepted)
 }
 
 // GetOrders обрабатывает GET /api/user/orders.
 // 200 OK с JSON-массивом заказов или 204 No Content если заказов нет.
 func (h *Handler) GetOrders(w http.ResponseWriter, r *http.Request) {
-	panic("не реализовано")
+	userID, ok := UserIDFromContext(r.Context())
+	if !ok {
+		writeError(w, http.StatusUnauthorized, "UNAUTHORIZED", "в доступе отказано", nil)
+		return
+	}
+	orders, _ := h.svc.GetUserOrders(userID)
+	if len(orders) == 0 {
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
+	writeJSON(w, http.StatusOK, orders)
 }
 
 // GetBalance обрабатывает GET /api/user/balance.
 func (h *Handler) GetBalance(w http.ResponseWriter, r *http.Request) {
-	panic("не реализовано")
+	userID, ok := UserIDFromContext(r.Context())
+	if !ok {
+		writeError(w, http.StatusUnauthorized, "UNAUTHORIZED", "в доступе отказано", nil)
+		return
+	}
+	balance, err := h.svc.GetBalance(userID)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "ошибка сервера", err)
+		return
+	}
+	writeJSON(w, http.StatusOK, balance)
 }
 
 // Withdraw обрабатывает POST /api/user/balance/withdraw.
@@ -211,5 +267,9 @@ const CtxKeyUserID contextKey = "userID"
 // Возвращает 0, false если значение отсутствует.
 func UserIDFromContext(ctx context.Context) (int64, bool) {
 	// реализуйте самостоятельно
-	panic("не реализовано")
+	value := ctx.Value(CtxKeyUserID)
+	if id, ok := value.(int64); ok {
+		return id, true
+	}
+	return 0, false
 }
