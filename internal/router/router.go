@@ -3,6 +3,7 @@
 package router
 
 import (
+	"gopherledger/internal/middleware"
 	"net/http"
 
 	"gopherledger/internal/handler"
@@ -24,5 +25,26 @@ import (
 //	GET  /api/user/withdrawals
 //	POST /api/stats/export
 func New(h *handler.Handler) http.Handler {
-	panic("не реализовано")
+	mux := http.NewServeMux()
+
+	mux.HandleFunc("POST /api/user/register", h.Register)
+	mux.HandleFunc("POST /api/user/login", h.Login)
+
+	protectedMux := http.NewServeMux()
+
+	protectedMux.HandleFunc("POST /api/user/orders", h.CreateOrder)
+	protectedMux.HandleFunc("GET /api/user/orders", h.GetOrders)
+	protectedMux.HandleFunc("GET /api/user/balance", h.GetBalance)
+	protectedMux.HandleFunc("POST /api/user/balance/withdraw", h.Withdraw)
+	protectedMux.HandleFunc("GET /api/user/withdrawals", h.GetWithdrawals)
+	protectedMux.HandleFunc("POST /api/stats/export", h.ExportStats)
+
+	mux.Handle("/api/user/", middleware.Auth(protectedMux))
+	mux.Handle("/api/stats/", middleware.Auth(protectedMux))
+
+	var router http.Handler = mux
+	router = middleware.Logging(router)
+	router = middleware.Recover(router)
+
+	return router
 }
