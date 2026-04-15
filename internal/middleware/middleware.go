@@ -3,7 +3,13 @@
 package middleware
 
 import (
+	"encoding/json"
+	"errors"
+	"gopherledger/internal/auth"
+	"gopherledger/internal/ctxutil"
+	"log"
 	"net/http"
+	"time"
 )
 
 // Auth проверяет токен из заголовка Authorization и помещает ID пользователя в контекст.
@@ -16,7 +22,29 @@ import (
 //   - передать управление следующему handler или вернуть 401
 func Auth(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		// реализуйте самостоятельно
+		token := r.Header.Get("Authorization")
+		userID, err := auth.ValidateToken(token)
+		if errors.Is(err, auth.ErrInvalidToken) {
+			log.Printf("ошибка code=%s status=%d: %v", "UNAUTHORIZED", http.StatusUnauthorized, nil)
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusUnauthorized)
+
+			enc := json.NewEncoder(w)
+			v := struct {
+				Code    string `json:"code"`
+				Message string `json:"message"`
+			}{
+				Code:    "UNAUTHORIZED",
+				Message: "в доступе отказано",
+			}
+			err = enc.Encode(v)
+			if err != nil {
+				log.Printf("ошибка сериализации JSON: %v", err)
+			}
+			return
+		}
+		ctx := ctxutil.WithUserID(r.Context(), userID)
+		next.ServeHTTP(w, r.WithContext(ctx))
 	})
 }
 
@@ -27,6 +55,11 @@ type statusRecorder struct {
 	status int
 }
 
+func (r *statusRecorder) WriteHeader(code int) {
+	r.status = code
+	r.ResponseWriter.WriteHeader(code)
+}
+
 // Logging логирует метод, путь, статус ответа и время выполнения каждого запроса.
 //
 // Что нужно сделать:
@@ -35,7 +68,15 @@ type statusRecorder struct {
 //   - после выполнения handler записать лог
 func Logging(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		// реализуйте самостоятельно
+		start := time.Now()
+		recorder := &statusRecorder{
+			ResponseWriter: w,
+			status:         http.StatusOK,
+		}
+
+		next.ServeHTTP(recorder, r)
+
+		log.Printf("method=%s path=%s status=%d time=%s", r.Method, r.URL.Path, recorder.status, start)
 	})
 }
 
@@ -47,6 +88,12 @@ func Logging(next http.Handler) http.Handler {
 //   - если паника произошла, залогировать её и отдать 500
 func Recover(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		// реализуйте самостоятельно
+		defer func() {
+			if err := recover(); err != nil {
+				log.Printf("PANIC RECOVERED: %v", err)
+				w.WriteHeader(http.StatusInternalServerError)
+			}
+		}()
+		next.ServeHTTP(w, r)
 	})
 }
