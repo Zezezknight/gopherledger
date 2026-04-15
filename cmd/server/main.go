@@ -21,7 +21,6 @@ import (
 	"log"
 	"net"
 	"net/http"
-	"os"
 	"os/signal"
 	"strconv"
 	"sync"
@@ -30,15 +29,19 @@ import (
 )
 
 func main() {
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+	defer stop()
+
 	cfg, err := config.Load()
 	if err != nil {
 		log.Fatal(err.Error())
 	}
 	st := store.New()
 	svc := service.New(st)
-	ctx, workerCancel := context.WithCancel(context.Background())
 
 	var wg sync.WaitGroup
+	var once sync.Once
+
 	for i := 0; i < cfg.WorkerConcurrency; i++ {
 		wg.Add(1)
 		go func() {
@@ -56,27 +59,33 @@ func main() {
 		MaxHeaderBytes: 1 << 20,
 	}
 	idleConnsClosed := make(chan struct{})
-	sigChan := make(chan os.Signal, 1)
-	signal.Notify(sigChan, syscall.SIGINT, syscall.SIGTERM)
+
+	shutdown := func(reason string) {
+		once.Do(func() {
+			log.Printf("Завершаем работу: %s", reason)
+
+			stop()
+
+			shutdownCtx, shutdownCancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer shutdownCancel()
+
+			if err := s.Shutdown(shutdownCtx); err != nil {
+				log.Printf("Ошибка остановки сервера: %v", err)
+			}
+
+			wg.Wait()
+			log.Println("Воркеры завершили работу")
+			close(idleConnsClosed)
+		})
+	}
 	go func() {
-		<-sigChan
-		log.Println("Получен сигнал остановки, завершаем работу...")
-
-		shutdownCtx, shutdownCancel := context.WithTimeout(context.Background(), 5*time.Second)
-		defer shutdownCancel()
-
-		if err = s.Shutdown(shutdownCtx); err != nil {
-			log.Printf("Ошибка остановки сервера: %v", err)
-		}
-
-		workerCancel()
-		wg.Wait()
-		log.Println("Воркеры завершили работу")
-		close(idleConnsClosed)
+		<-ctx.Done()
+		shutdown("получен сигнал остановки")
 	}()
+
 	log.Printf("Сервер запущен на %s", s.Addr)
 	if err = s.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
-		log.Fatalf("Ошибка HTTP-сервера: %v", err)
+		shutdown(err.Error())
 	}
 
 	<-idleConnsClosed
