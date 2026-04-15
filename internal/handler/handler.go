@@ -83,6 +83,10 @@ type userReq struct {
 	Login    string `json:"login"`
 	Password string `json:"password"`
 }
+type withdrawReq struct {
+	Order string  `json:"order"`
+	Sum   float64 `json:"sum"`
+}
 
 // Register обрабатывает POST /api/user/register.
 // При успехе: 200 OK, заголовок Authorization с токеном.
@@ -162,7 +166,9 @@ func (h *Handler) CreateOrder(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusUnauthorized, "UNAUTHORIZED", "в доступе отказано", nil)
 		return
 	}
+
 	defer r.Body.Close()
+
 	body, err := io.ReadAll(io.LimitReader(r.Body, 1024))
 	if err != nil {
 		writeError(w, http.StatusBadRequest, "READ_ERROR", "не удалось прочитать номер заказа", err)
@@ -230,13 +236,60 @@ func (h *Handler) GetBalance(w http.ResponseWriter, r *http.Request) {
 // 402 Payment Required при нехватке баллов.
 // 422 Unprocessable Entity при неверном номере заказа.
 func (h *Handler) Withdraw(w http.ResponseWriter, r *http.Request) {
-	panic("не реализовано")
+	userID, ok := UserIDFromContext(r.Context())
+	if !ok {
+		writeError(w, http.StatusUnauthorized, "UNAUTHORIZED", "в доступе отказано", nil)
+		return
+	}
+
+	defer r.Body.Close()
+
+	var req withdrawReq
+	dec := json.NewDecoder(r.Body)
+	dec.DisallowUnknownFields()
+
+	if err := dec.Decode(&req); err != nil {
+		writeError(w, http.StatusBadRequest, "INVALID_JSON", "некорректный формат запроса", err)
+		return
+	}
+	if req.Order == "" || req.Sum <= 0 {
+		writeError(w, http.StatusBadRequest, "INVALID_DATA", "неверный номер заказа или сумма", nil)
+		return
+	}
+
+	err := h.svc.Withdraw(userID, req.Order, req.Sum)
+	if err != nil {
+		if errors.Is(err, domain.ErrInvalidOrder) {
+			writeError(w, http.StatusUnprocessableEntity, "INVALID_ORDER", err.Error(), err)
+			return
+		} else if errors.Is(err, domain.ErrInsufficientFunds) {
+			writeError(w, http.StatusPaymentRequired, "NOT_ENOUGH_BONUSES", err.Error(), err)
+			return
+		}
+		writeError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "ошибка сервера", err)
+		return
+	}
+	w.WriteHeader(http.StatusOK)
 }
 
 // GetWithdrawals обрабатывает GET /api/user/withdrawals.
 // 200 OK с массивом или 204 No Content если списаний нет.
 func (h *Handler) GetWithdrawals(w http.ResponseWriter, r *http.Request) {
-	panic("не реализовано")
+	userID, ok := UserIDFromContext(r.Context())
+	if !ok {
+		writeError(w, http.StatusUnauthorized, "UNAUTHORIZED", "в доступе отказано", nil)
+		return
+	}
+	withdrawals, err := h.svc.GetWithdrawals(userID)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "ошибка сервера", err)
+		return
+	}
+	if len(withdrawals) == 0 {
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
+	writeJSON(w, http.StatusOK, withdrawals)
 }
 
 // ExportStats обрабатывает POST /api/stats/export.
