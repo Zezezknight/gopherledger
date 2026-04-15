@@ -76,7 +76,7 @@ func Logging(next http.Handler) http.Handler {
 
 		next.ServeHTTP(recorder, r)
 
-		log.Printf("method=%s path=%s status=%d time=%s", r.Method, r.URL.Path, recorder.status, start)
+		log.Printf("method=%s path=%s status=%d duration=%s", r.Method, r.URL.Path, recorder.status, time.Since(start))
 	})
 }
 

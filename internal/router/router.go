@@ -39,12 +39,10 @@ func New(h *handler.Handler) http.Handler {
 	protectedMux.HandleFunc("GET /api/user/withdrawals", h.GetWithdrawals)
 	protectedMux.HandleFunc("POST /api/stats/export", h.ExportStats)
 
-	mux.Handle("/api/user/", middleware.Auth(protectedMux))
-	mux.Handle("/api/stats/", middleware.Auth(protectedMux))
+	mux.Handle("/api/user/orders", middleware.Auth(protectedMux))
+	mux.Handle("/api/stats/export", middleware.Auth(protectedMux))
+	mux.Handle("/api/user/balance/", middleware.Auth(protectedMux))
+	mux.Handle("/api/user/withdrawals", middleware.Auth(protectedMux))
 
-	var router http.Handler = mux
-	router = middleware.Logging(router)
-	router = middleware.Recover(router)
-
-	return router
+	return middleware.Recover(middleware.Logging(mux))
 }
