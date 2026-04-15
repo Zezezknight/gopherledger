@@ -6,9 +6,9 @@
 package handler
 
 import (
-	"context"
 	"encoding/json"
 	"errors"
+	"gopherledger/internal/ctxutil"
 	"gopherledger/internal/domain"
 	"io"
 	"log"
@@ -161,7 +161,7 @@ func (h *Handler) Login(w http.ResponseWriter, r *http.Request) {
 // 409 Conflict  - заказ принадлежит другому пользователю.
 // 422 Unprocessable Entity - номер не прошёл проверку Луна.
 func (h *Handler) CreateOrder(w http.ResponseWriter, r *http.Request) {
-	userID, ok := UserIDFromContext(r.Context())
+	userID, ok := ctxutil.UserIDFromContext(r.Context())
 	if !ok {
 		writeError(w, http.StatusUnauthorized, "UNAUTHORIZED", "в доступе отказано", nil)
 		return
@@ -203,7 +203,7 @@ func (h *Handler) CreateOrder(w http.ResponseWriter, r *http.Request) {
 // GetOrders обрабатывает GET /api/user/orders.
 // 200 OK с JSON-массивом заказов или 204 No Content если заказов нет.
 func (h *Handler) GetOrders(w http.ResponseWriter, r *http.Request) {
-	userID, ok := UserIDFromContext(r.Context())
+	userID, ok := ctxutil.UserIDFromContext(r.Context())
 	if !ok {
 		writeError(w, http.StatusUnauthorized, "UNAUTHORIZED", "в доступе отказано", nil)
 		return
@@ -218,7 +218,7 @@ func (h *Handler) GetOrders(w http.ResponseWriter, r *http.Request) {
 
 // GetBalance обрабатывает GET /api/user/balance.
 func (h *Handler) GetBalance(w http.ResponseWriter, r *http.Request) {
-	userID, ok := UserIDFromContext(r.Context())
+	userID, ok := ctxutil.UserIDFromContext(r.Context())
 	if !ok {
 		writeError(w, http.StatusUnauthorized, "UNAUTHORIZED", "в доступе отказано", nil)
 		return
@@ -236,7 +236,7 @@ func (h *Handler) GetBalance(w http.ResponseWriter, r *http.Request) {
 // 402 Payment Required при нехватке баллов.
 // 422 Unprocessable Entity при неверном номере заказа.
 func (h *Handler) Withdraw(w http.ResponseWriter, r *http.Request) {
-	userID, ok := UserIDFromContext(r.Context())
+	userID, ok := ctxutil.UserIDFromContext(r.Context())
 	if !ok {
 		writeError(w, http.StatusUnauthorized, "UNAUTHORIZED", "в доступе отказано", nil)
 		return
@@ -275,7 +275,7 @@ func (h *Handler) Withdraw(w http.ResponseWriter, r *http.Request) {
 // GetWithdrawals обрабатывает GET /api/user/withdrawals.
 // 200 OK с массивом или 204 No Content если списаний нет.
 func (h *Handler) GetWithdrawals(w http.ResponseWriter, r *http.Request) {
-	userID, ok := UserIDFromContext(r.Context())
+	userID, ok := ctxutil.UserIDFromContext(r.Context())
 	if !ok {
 		writeError(w, http.StatusUnauthorized, "UNAUTHORIZED", "в доступе отказано", nil)
 		return
@@ -306,23 +306,4 @@ func (h *Handler) GetWithdrawals(w http.ResponseWriter, r *http.Request) {
 // Для работы с файлами используйте пакет os (неделя 8).
 func (h *Handler) ExportStats(w http.ResponseWriter, r *http.Request) {
 	panic("не реализовано")
-}
-
-// ---------------------------------------------------------------------------
-// Вспомогательная функция для работы с контекстом - предоставлена
-// ---------------------------------------------------------------------------
-
-type contextKey string
-
-const CtxKeyUserID contextKey = "userID"
-
-// UserIDFromContext извлекает ID аутентифицированного пользователя из контекста.
-// Возвращает 0, false если значение отсутствует.
-func UserIDFromContext(ctx context.Context) (int64, bool) {
-	// реализуйте самостоятельно
-	value := ctx.Value(CtxKeyUserID)
-	if id, ok := value.(int64); ok {
-		return id, true
-	}
-	return 0, false
 }
