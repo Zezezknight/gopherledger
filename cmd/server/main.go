@@ -10,6 +10,75 @@
 //  7. Реализовать graceful shutdown по сигналам SIGINT и SIGTERM
 package main
 
+import (
+	"context"
+	"errors"
+	"gopherledger/internal/config"
+	"gopherledger/internal/handler"
+	"gopherledger/internal/router"
+	"gopherledger/internal/service"
+	"gopherledger/internal/store"
+	"log"
+	"net"
+	"net/http"
+	"os"
+	"os/signal"
+	"strconv"
+	"sync"
+	"syscall"
+	"time"
+)
+
 func main() {
-	panic("не реализовано")
+	cfg, err := config.Load()
+	if err != nil {
+		log.Fatal(err.Error())
+	}
+	st := store.New()
+	svc := service.New(st)
+	ctx, workerCancel := context.WithCancel(context.Background())
+
+	var wg sync.WaitGroup
+	for i := 0; i < cfg.WorkerConcurrency; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			svc.StartAccrualWorker(ctx)
+		}()
+	}
+	h := handler.New(svc)
+	r := router.New(h)
+	s := &http.Server{
+		Addr:           net.JoinHostPort(cfg.Host, strconv.Itoa(cfg.Port)),
+		Handler:        r,
+		ReadTimeout:    10 * time.Second,
+		WriteTimeout:   10 * time.Second,
+		MaxHeaderBytes: 1 << 20,
+	}
+	idleConnsClosed := make(chan struct{})
+	sigChan := make(chan os.Signal, 1)
+	signal.Notify(sigChan, syscall.SIGINT, syscall.SIGTERM)
+	go func() {
+		<-sigChan
+		log.Println("Получен сигнал остановки, завершаем работу...")
+
+		shutdownCtx, shutdownCancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer shutdownCancel()
+
+		if err := s.Shutdown(shutdownCtx); err != nil {
+			log.Printf("Ошибка остановки сервера: %v", err)
+		}
+
+		workerCancel()
+		wg.Wait()
+		log.Println("Воркеры завершили работу")
+		close(idleConnsClosed)
+	}()
+	log.Printf("Сервер запущен на %s", s.Addr)
+	if err = s.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+		log.Fatalf("Ошибка HTTP-сервера: %v", err)
+	}
+
+	<-idleConnsClosed
+	log.Println("Сервер завершил работу")
 }
