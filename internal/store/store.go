@@ -77,6 +77,10 @@ func (s *Store) CreateUser(login, passwordHash string) (*domain.User, error) {
 	}
 	s.balanceMu.Unlock()
 
+	s.withdrawnMu.Lock()
+	s.withdrawals[newUser.ID] = make([]*domain.Withdrawal, 0)
+	s.withdrawnMu.Unlock()
+
 	return newUser, nil
 }
 
@@ -176,6 +180,7 @@ func (s *Store) UpdateOrderStatus(number, status string, accrual float64) error 
 	}
 
 	order.Status = status
+	order.Accrual = accrual
 	return nil
 }
 
