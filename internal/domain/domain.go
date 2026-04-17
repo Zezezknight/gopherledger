@@ -57,6 +57,13 @@ type Withdrawal struct {
 	ProcessedAt time.Time `json:"processed_at"`
 }
 
+type Stats struct {
+	TotalUsers     int64
+	OrdersByStatus map[string]int64
+	TotalAccrual   float64
+	TotalWithdrawn float64
+}
+
 // ---------------------------------------------------------------------------
 // Константы статусов заказа
 // ---------------------------------------------------------------------------

@@ -32,6 +32,8 @@ type Repository interface {
 	GetBalance(userID int64) (domain.Balance, error)
 	Withdraw(userID int64, orderNumber string, sum float64) error
 	GetWithdrawals(userID int64) ([]domain.Withdrawal, error)
+
+	GetStats() domain.Stats
 }
 
 // Service реализует бизнес-логику приложения.
@@ -131,6 +133,12 @@ func (s *Service) Withdraw(userID int64, orderNumber string, sum float64) error 
 func (s *Service) GetWithdrawals(userID int64) ([]domain.Withdrawal, error) {
 	userWithdrawals, err := s.repo.GetWithdrawals(userID)
 	return userWithdrawals, err
+}
+
+// GetServiceStats возвращает статистику сервиса
+func (s *Service) GetServiceStats() domain.Stats {
+	stats := s.repo.GetStats()
+	return stats
 }
 
 // validateLuhn проверяет контрольную сумму номера заказа по алгоритму Луна.

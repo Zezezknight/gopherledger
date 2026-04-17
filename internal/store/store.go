@@ -245,3 +245,29 @@ func (s *Store) GetWithdrawals(userID int64) ([]domain.Withdrawal, error) {
 	}
 	return userWithdrawals, nil
 }
+
+// GetStats возвращает основную статистику по сервису
+func (s *Store) GetStats() domain.Stats {
+	stats := domain.Stats{
+		OrdersByStatus: make(map[string]int64),
+	}
+
+	s.userMu.RLock()
+	stats.TotalUsers = int64(len(s.users))
+	s.userMu.RUnlock()
+
+	s.ordersMu.RLock()
+	for _, order := range s.orders {
+		stats.OrdersByStatus[order.Status]++
+	}
+	s.ordersMu.RUnlock()
+
+	s.balanceMu.RLock()
+	for _, balance := range s.balances {
+		stats.TotalAccrual += balance.Current + balance.Withdrawn
+		stats.TotalWithdrawn += balance.Withdrawn
+	}
+	s.balanceMu.RUnlock()
+
+	return stats
+}

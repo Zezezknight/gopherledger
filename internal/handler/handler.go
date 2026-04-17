@@ -6,14 +6,18 @@
 package handler
 
 import (
+	"bufio"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"gopherledger/internal/ctxutil"
 	"gopherledger/internal/domain"
 	"io"
 	"log"
 	"net/http"
+	"os"
 	"strings"
+	"time"
 )
 
 type Provider interface {
@@ -26,6 +30,8 @@ type Provider interface {
 	GetBalance(userID int64) (domain.Balance, error)
 	Withdraw(userID int64, orderNumber string, sum float64) error
 	GetWithdrawals(userID int64) ([]domain.Withdrawal, error)
+
+	GetServiceStats() domain.Stats
 }
 
 // Handler хранит зависимость от бизнес-логики.
@@ -305,5 +311,42 @@ func (h *Handler) GetWithdrawals(w http.ResponseWriter, r *http.Request) {
 //
 // Для работы с файлами используйте пакет os (неделя 8).
 func (h *Handler) ExportStats(w http.ResponseWriter, r *http.Request) {
-	panic("не реализовано")
+	stats := h.svc.GetServiceStats()
+
+	f, err := os.Create("./stats.txt")
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "ошибка сервера", err)
+		return
+	}
+	defer func() {
+		if closeErr := f.Close(); closeErr != nil {
+			log.Printf("не удалось закрыть файл: %v", closeErr)
+		}
+	}()
+
+	b := bufio.NewWriter(f)
+	fmt.Fprintf(b, "Отчет системы от: %v\n", time.Now().Format(time.RFC3339))
+	fmt.Fprintf(b, "Пользователей: %d\n", stats.TotalUsers)
+	fmt.Fprintf(b, "Суммарно начислено: %.2f\n", stats.TotalAccrual)
+	fmt.Fprintf(b, "Суммарно списано: %.2f\n", stats.TotalWithdrawn)
+
+	fmt.Fprintln(b, "Заказы по статусам:")
+
+	statuses := []string{
+		domain.OrderStatusNew,
+		domain.OrderStatusProcessing,
+		domain.OrderStatusInvalid,
+		domain.OrderStatusProcessed,
+	}
+
+	for _, s := range statuses {
+		fmt.Fprintf(b, "  - %s: %d\n", s, stats.OrdersByStatus[s])
+	}
+
+	if err := b.Flush(); err != nil {
+		writeError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "ошибка сервера", err)
+		return
+	}
+
+	w.WriteHeader(http.StatusOK)
 }
