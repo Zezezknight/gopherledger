@@ -66,18 +66,25 @@ func (r *statusRecorder) WriteHeader(code int) {
 //   - зафиксировать время начала запроса
 //   - обернуть w в statusRecorder для перехвата статус-кода
 //   - после выполнения handler записать лог
-func Logging(next http.Handler) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		start := time.Now()
-		recorder := &statusRecorder{
-			ResponseWriter: w,
-			status:         http.StatusOK,
-		}
+func Logging(logLevel string) func(http.Handler) http.Handler {
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			start := time.Now()
+			recorder := &statusRecorder{
+				ResponseWriter: w,
+				status:         http.StatusOK,
+			}
 
-		next.ServeHTTP(recorder, r)
-
-		log.Printf("method=%s path=%s status=%d duration=%s", r.Method, r.URL.Path, recorder.status, time.Since(start))
-	})
+			next.ServeHTTP(recorder, r)
+			log.Printf("method=%s path=%s status=%d duration=%s", r.Method, r.URL.Path, recorder.status, time.Since(start))
+			if logLevel == "debug" {
+				log.Printf("DEBUG Address: %s", r.RemoteAddr)
+				for name, value := range r.Header {
+					log.Printf("DEBUG Header: %s %s", name, value)
+				}
+			}
+		})
+	}
 }
 
 // Recover перехватывает панику внутри handler, логирует её и возвращает

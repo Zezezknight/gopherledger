@@ -24,7 +24,7 @@ import (
 //	POST /api/user/balance/withdraw
 //	GET  /api/user/withdrawals
 //	POST /api/stats/export
-func New(h *handler.Handler) http.Handler {
+func New(h *handler.Handler, logLevel string) http.Handler {
 	mux := http.NewServeMux()
 
 	mux.HandleFunc("POST /api/user/register", h.Register)
@@ -44,5 +44,5 @@ func New(h *handler.Handler) http.Handler {
 	mux.Handle("/api/user/balance/", middleware.Auth(protectedMux))
 	mux.Handle("/api/user/withdrawals", middleware.Auth(protectedMux))
 
-	return middleware.Recover(middleware.Logging(mux))
+	return middleware.Recover(middleware.Logging(logLevel)(mux))
 }

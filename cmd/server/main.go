@@ -50,7 +50,7 @@ func main() {
 		}()
 	}
 	h := handler.New(svc)
-	r := router.New(h)
+	r := router.New(h, cfg.Log)
 	s := &http.Server{
 		Addr:           net.JoinHostPort(cfg.Host, strconv.Itoa(cfg.Port)),
 		Handler:        r,
