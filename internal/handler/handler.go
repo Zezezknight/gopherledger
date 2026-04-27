@@ -162,9 +162,9 @@ func (h *Handler) Login(w http.ResponseWriter, r *http.Request) {
 
 // CreateOrder обрабатывает POST /api/user/orders.
 // Тело запроса: номер заказа в виде обычного текста.
-// 202 Accepted  - новый заказ принят в обработку.
-// 200 OK        - заказ уже загружен этим пользователем.
-// 409 Conflict  - заказ принадлежит другому пользователю.
+// 202 Accepted - новый заказ принят в обработку.
+// 200 OK - заказ уже загружен этим пользователем.
+// 409 Conflict - заказ принадлежит другому пользователю.
 // 422 Unprocessable Entity - номер не прошёл проверку Луна.
 func (h *Handler) CreateOrder(w http.ResponseWriter, r *http.Request) {
 	userID, ok := ctxutil.UserIDFromContext(r.Context())
