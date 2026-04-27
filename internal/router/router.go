@@ -41,7 +41,8 @@ func New(h *handler.Handler, logLevel string) http.Handler {
 
 	mux.Handle("/api/user/orders", middleware.Auth(protectedMux))
 	mux.Handle("/api/stats/export", middleware.Auth(protectedMux))
-	mux.Handle("/api/user/balance/", middleware.Auth(protectedMux))
+	mux.Handle("/api/user/balance", middleware.Auth(protectedMux))
+	mux.Handle("/api/user/balance/withdraw", middleware.Auth(protectedMux))
 	mux.Handle("/api/user/withdrawals", middleware.Auth(protectedMux))
 
 	return middleware.Recover(middleware.Logging(logLevel)(mux))
