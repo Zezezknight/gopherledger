@@ -500,13 +500,13 @@ func TestHandler_ExportStats(t *testing.T) {
 		{
 			name: "Success export",
 			setupMock: func(f *fakeService) {
-				f.GetServiceStatsFunc = func() domain.Stats {
+				f.GetServiceStatsFunc = func() (domain.Stats, error) {
 					return domain.Stats{
 						TotalUsers:     10,
 						OrdersByStatus: make(map[string]int64),
 						TotalAccrual:   512.5,
 						TotalWithdrawn: 256.5,
-					}
+					}, nil
 				}
 			},
 			expectedStatus: http.StatusOK,

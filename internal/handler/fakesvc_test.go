@@ -10,7 +10,7 @@ type fakeService struct {
 	GetBalanceFunc      func(userID int64) (domain.Balance, error)
 	WithdrawFunc        func(userID int64, orderNumber string, sum float64) error
 	GetWithdrawalsFunc  func(userID int64) ([]domain.Withdrawal, error)
-	GetServiceStatsFunc func() domain.Stats
+	GetServiceStatsFunc func() (domain.Stats, error)
 }
 
 func (f *fakeService) RegisterUser(login, password string) (string, error) {
@@ -41,6 +41,6 @@ func (f *fakeService) GetWithdrawals(userID int64) ([]domain.Withdrawal, error) 
 	return f.GetWithdrawalsFunc(userID)
 }
 
-func (f *fakeService) GetServiceStats() domain.Stats {
+func (f *fakeService) GetServiceStats() (domain.Stats, error) {
 	return f.GetServiceStatsFunc()
 }

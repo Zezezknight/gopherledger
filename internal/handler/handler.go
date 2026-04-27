@@ -31,7 +31,7 @@ type Provider interface {
 	Withdraw(userID int64, orderNumber string, sum float64) error
 	GetWithdrawals(userID int64) ([]domain.Withdrawal, error)
 
-	GetServiceStats() domain.Stats
+	GetServiceStats() (domain.Stats, error)
 }
 
 // Handler хранит зависимость от бизнес-логики.
@@ -311,7 +311,7 @@ func (h *Handler) GetWithdrawals(w http.ResponseWriter, r *http.Request) {
 //
 // Для работы с файлами используйте пакет os (неделя 8).
 func (h *Handler) ExportStats(w http.ResponseWriter, r *http.Request) {
-	stats := h.svc.GetServiceStats()
+	stats, _ := h.svc.GetServiceStats()
 
 	f, err := os.Create("./stats.txt")
 	if err != nil {

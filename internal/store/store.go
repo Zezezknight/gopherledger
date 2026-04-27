@@ -94,7 +94,6 @@ func (s *Store) GetUserByLogin(login string) (*domain.User, error) {
 	if !ok {
 		return nil, domain.ErrUserNotFound
 	}
-
 	return user, nil
 }
 
@@ -247,7 +246,7 @@ func (s *Store) GetWithdrawals(userID int64) ([]domain.Withdrawal, error) {
 }
 
 // GetStats возвращает основную статистику по сервису
-func (s *Store) GetStats() domain.Stats {
+func (s *Store) GetStats() (domain.Stats, error) {
 	stats := domain.Stats{
 		OrdersByStatus: make(map[string]int64),
 	}
@@ -269,5 +268,5 @@ func (s *Store) GetStats() domain.Stats {
 	}
 	s.balanceMu.RUnlock()
 
-	return stats
+	return stats, nil
 }

@@ -33,7 +33,7 @@ type Repository interface {
 	Withdraw(userID int64, orderNumber string, sum float64) error
 	GetWithdrawals(userID int64) ([]domain.Withdrawal, error)
 
-	GetStats() domain.Stats
+	GetStats() (domain.Stats, error)
 }
 
 // Service реализует бизнес-логику приложения.
@@ -137,7 +137,7 @@ func (s *Service) GetWithdrawals(userID int64) ([]domain.Withdrawal, error) {
 
 // GetServiceStats возвращает статистику сервиса
 func (s *Service) GetServiceStats() domain.Stats {
-	stats := s.repo.GetStats()
+	stats, _ := s.repo.GetStats()
 	return stats
 }
 

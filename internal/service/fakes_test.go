@@ -175,7 +175,7 @@ func (s *fakeStore) GetWithdrawals(userID int64) ([]domain.Withdrawal, error) {
 	return userWithdrawals, nil
 }
 
-func (s *fakeStore) GetStats() domain.Stats {
+func (s *fakeStore) GetStats() (domain.Stats, error) {
 	stats := domain.Stats{
 		OrdersByStatus: make(map[string]int64),
 	}
@@ -191,5 +191,5 @@ func (s *fakeStore) GetStats() domain.Stats {
 		stats.TotalWithdrawn += balance.Withdrawn
 	}
 
-	return stats
+	return stats, nil
 }
