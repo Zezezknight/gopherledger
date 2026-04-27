@@ -136,9 +136,9 @@ func (s *Service) GetWithdrawals(userID int64) ([]domain.Withdrawal, error) {
 }
 
 // GetServiceStats возвращает статистику сервиса
-func (s *Service) GetServiceStats() domain.Stats {
+func (s *Service) GetServiceStats() (domain.Stats, error) {
 	stats, _ := s.repo.GetStats()
-	return stats
+	return stats, nil
 }
 
 // validateLuhn проверяет контрольную сумму номера заказа по алгоритму Луна.
