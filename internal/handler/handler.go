@@ -20,6 +20,18 @@ import (
 	"time"
 )
 
+const (
+	ErrCodeInvalidJSON        = "INVALID_JSON"
+	ErrCodeInvalidData        = "INVALID_DATA"
+	ErrCodeUserExists         = "USER_EXISTS"
+	ErrCodeInternalError      = "INTERNAL_ERROR"
+	ErrCodeInvalidCredentials = "INVALID_CREDENTIALS"
+	ErrCodeReadError          = "READ_ERROR"
+	ErrCodeInvalidOrder       = "INVALID_ORDER"
+	ErrCodeOrderExists        = "ORDER_EXISTS"
+	ErrCodeNEB                = "NOT_ENOUGH_BONUSES"
+)
+
 type Provider interface {
 	RegisterUser(login, password string) (string, error)
 	LoginUser(login, password string) (string, error)
@@ -106,21 +118,21 @@ func (h *Handler) Register(w http.ResponseWriter, r *http.Request) {
 	dec.DisallowUnknownFields()
 
 	if err := dec.Decode(&req); err != nil {
-		writeError(w, http.StatusBadRequest, "INVALID_JSON", "некорректный формат запроса", err)
+		writeError(w, http.StatusBadRequest, ErrCodeInvalidJSON, "некорректный формат запроса", err)
 		return
 	}
 	if req.Login == "" || req.Password == "" {
-		writeError(w, http.StatusBadRequest, "INVALID_DATA", "логин и пароль не могут быть пустыми", nil)
+		writeError(w, http.StatusBadRequest, ErrCodeInvalidData, "логин и пароль не могут быть пустыми", nil)
 		return
 	}
 
 	token, err := h.svc.RegisterUser(req.Login, req.Password)
 	if err != nil {
 		if errors.Is(err, domain.ErrUserExists) {
-			writeError(w, http.StatusConflict, "USER_EXISTS", err.Error(), err)
+			writeError(w, http.StatusConflict, ErrCodeUserExists, err.Error(), err)
 			return
 		}
-		writeError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "ошибка сервера", err)
+		writeError(w, http.StatusInternalServerError, ErrCodeInternalError, "ошибка сервера", err)
 		return
 	}
 
@@ -139,21 +151,21 @@ func (h *Handler) Login(w http.ResponseWriter, r *http.Request) {
 	dec.DisallowUnknownFields()
 
 	if err := dec.Decode(&req); err != nil {
-		writeError(w, http.StatusBadRequest, "INVALID_JSON", "некорректный формат запроса", err)
+		writeError(w, http.StatusBadRequest, ErrCodeInvalidJSON, "некорректный формат запроса", err)
 		return
 	}
 	if req.Login == "" || req.Password == "" {
-		writeError(w, http.StatusBadRequest, "INVALID_DATA", "логин и пароль не могут быть пустыми", nil)
+		writeError(w, http.StatusBadRequest, ErrCodeInvalidData, "логин и пароль не могут быть пустыми", nil)
 		return
 	}
 
 	token, err := h.svc.LoginUser(req.Login, req.Password)
 	if err != nil {
 		if errors.Is(err, domain.ErrUserNotFound) || errors.Is(err, domain.ErrInvalidPassword) {
-			writeError(w, http.StatusUnauthorized, "INVALID_CREDENTIALS", "неверные данные", err)
+			writeError(w, http.StatusUnauthorized, ErrCodeInvalidCredentials, "неверные данные", err)
 			return
 		}
-		writeError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "ошибка сервера", err)
+		writeError(w, http.StatusInternalServerError, ErrCodeInternalError, "ошибка сервера", err)
 		return
 	}
 	w.Header().Set("Authorization", token)
@@ -167,40 +179,36 @@ func (h *Handler) Login(w http.ResponseWriter, r *http.Request) {
 // 409 Conflict - заказ принадлежит другому пользователю.
 // 422 Unprocessable Entity - номер не прошёл проверку Луна.
 func (h *Handler) CreateOrder(w http.ResponseWriter, r *http.Request) {
-	userID, ok := ctxutil.UserIDFromContext(r.Context())
-	if !ok {
-		writeError(w, http.StatusUnauthorized, "UNAUTHORIZED", "в доступе отказано", nil)
-		return
-	}
+	userID, _ := ctxutil.UserIDFromContext(r.Context())
 
 	defer r.Body.Close()
 
 	body, err := io.ReadAll(io.LimitReader(r.Body, 1024))
 	if err != nil {
-		writeError(w, http.StatusBadRequest, "READ_ERROR", "не удалось прочитать номер заказа", err)
+		writeError(w, http.StatusBadRequest, ErrCodeReadError, "не удалось прочитать номер заказа", err)
 		return
 	}
 	orderNum := string(body)
 	orderNum = strings.TrimSpace(orderNum)
 
 	if orderNum == "" {
-		writeError(w, http.StatusBadRequest, "INVALID_ORDER", "номер заказа не может быть пустым", nil)
+		writeError(w, http.StatusBadRequest, ErrCodeInvalidOrder, "номер заказа не может быть пустым", nil)
 		return
 	}
 
 	_, err = h.svc.CreateOrder(userID, orderNum)
 	if err != nil {
 		if errors.Is(err, domain.ErrOrderExists) {
-			writeError(w, http.StatusConflict, "ORDER_EXISTS", err.Error(), err)
+			writeError(w, http.StatusConflict, ErrCodeOrderExists, err.Error(), err)
 			return
 		} else if errors.Is(err, domain.ErrOrderOwnedByUser) {
 			w.WriteHeader(http.StatusOK)
 			return
 		} else if errors.Is(err, domain.ErrInvalidOrder) {
-			writeError(w, http.StatusUnprocessableEntity, "INVALID_ORDER", err.Error(), err)
+			writeError(w, http.StatusUnprocessableEntity, ErrCodeInvalidOrder, err.Error(), err)
 			return
 		}
-		writeError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "ошибка сервера", err)
+		writeError(w, http.StatusInternalServerError, ErrCodeInternalError, "ошибка сервера", err)
 		return
 	}
 	w.WriteHeader(http.StatusAccepted)
@@ -209,11 +217,8 @@ func (h *Handler) CreateOrder(w http.ResponseWriter, r *http.Request) {
 // GetOrders обрабатывает GET /api/user/orders.
 // 200 OK с JSON-массивом заказов или 204 No Content если заказов нет.
 func (h *Handler) GetOrders(w http.ResponseWriter, r *http.Request) {
-	userID, ok := ctxutil.UserIDFromContext(r.Context())
-	if !ok {
-		writeError(w, http.StatusUnauthorized, "UNAUTHORIZED", "в доступе отказано", nil)
-		return
-	}
+	userID, _ := ctxutil.UserIDFromContext(r.Context())
+
 	orders, _ := h.svc.GetUserOrders(userID)
 	if len(orders) == 0 {
 		w.WriteHeader(http.StatusNoContent)
@@ -224,14 +229,11 @@ func (h *Handler) GetOrders(w http.ResponseWriter, r *http.Request) {
 
 // GetBalance обрабатывает GET /api/user/balance.
 func (h *Handler) GetBalance(w http.ResponseWriter, r *http.Request) {
-	userID, ok := ctxutil.UserIDFromContext(r.Context())
-	if !ok {
-		writeError(w, http.StatusUnauthorized, "UNAUTHORIZED", "в доступе отказано", nil)
-		return
-	}
+	userID, _ := ctxutil.UserIDFromContext(r.Context())
+
 	balance, err := h.svc.GetBalance(userID)
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "ошибка сервера", err)
+		writeError(w, http.StatusInternalServerError, ErrCodeInternalError, "ошибка сервера", err)
 		return
 	}
 	writeJSON(w, http.StatusOK, balance)
@@ -242,11 +244,7 @@ func (h *Handler) GetBalance(w http.ResponseWriter, r *http.Request) {
 // 402 Payment Required при нехватке баллов.
 // 422 Unprocessable Entity при неверном номере заказа.
 func (h *Handler) Withdraw(w http.ResponseWriter, r *http.Request) {
-	userID, ok := ctxutil.UserIDFromContext(r.Context())
-	if !ok {
-		writeError(w, http.StatusUnauthorized, "UNAUTHORIZED", "в доступе отказано", nil)
-		return
-	}
+	userID, _ := ctxutil.UserIDFromContext(r.Context())
 
 	defer r.Body.Close()
 
@@ -255,24 +253,24 @@ func (h *Handler) Withdraw(w http.ResponseWriter, r *http.Request) {
 	dec.DisallowUnknownFields()
 
 	if err := dec.Decode(&req); err != nil {
-		writeError(w, http.StatusBadRequest, "INVALID_JSON", "некорректный формат запроса", err)
+		writeError(w, http.StatusBadRequest, ErrCodeInvalidJSON, "некорректный формат запроса", err)
 		return
 	}
 	if req.Order == "" || req.Sum <= 0 {
-		writeError(w, http.StatusBadRequest, "INVALID_DATA", "неверный номер заказа или сумма", nil)
+		writeError(w, http.StatusBadRequest, ErrCodeInvalidData, "неверный номер заказа или сумма", nil)
 		return
 	}
 
 	err := h.svc.Withdraw(userID, req.Order, req.Sum)
 	if err != nil {
 		if errors.Is(err, domain.ErrInvalidOrder) {
-			writeError(w, http.StatusUnprocessableEntity, "INVALID_ORDER", err.Error(), err)
+			writeError(w, http.StatusUnprocessableEntity, ErrCodeInvalidOrder, err.Error(), err)
 			return
 		} else if errors.Is(err, domain.ErrInsufficientFunds) {
-			writeError(w, http.StatusPaymentRequired, "NOT_ENOUGH_BONUSES", err.Error(), err)
+			writeError(w, http.StatusPaymentRequired, ErrCodeNEB, err.Error(), err)
 			return
 		}
-		writeError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "ошибка сервера", err)
+		writeError(w, http.StatusInternalServerError, ErrCodeInternalError, "ошибка сервера", err)
 		return
 	}
 	w.WriteHeader(http.StatusOK)
@@ -281,14 +279,11 @@ func (h *Handler) Withdraw(w http.ResponseWriter, r *http.Request) {
 // GetWithdrawals обрабатывает GET /api/user/withdrawals.
 // 200 OK с массивом или 204 No Content если списаний нет.
 func (h *Handler) GetWithdrawals(w http.ResponseWriter, r *http.Request) {
-	userID, ok := ctxutil.UserIDFromContext(r.Context())
-	if !ok {
-		writeError(w, http.StatusUnauthorized, "UNAUTHORIZED", "в доступе отказано", nil)
-		return
-	}
+	userID, _ := ctxutil.UserIDFromContext(r.Context())
+
 	withdrawals, err := h.svc.GetWithdrawals(userID)
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "ошибка сервера", err)
+		writeError(w, http.StatusInternalServerError, ErrCodeInternalError, "ошибка сервера", err)
 		return
 	}
 	if len(withdrawals) == 0 {
@@ -315,7 +310,7 @@ func (h *Handler) ExportStats(w http.ResponseWriter, r *http.Request) {
 
 	f, err := os.Create("./stats.txt")
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "ошибка сервера", err)
+		writeError(w, http.StatusInternalServerError, ErrCodeInternalError, "ошибка сервера", err)
 		return
 	}
 	defer func() {
@@ -344,7 +339,7 @@ func (h *Handler) ExportStats(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if err := b.Flush(); err != nil {
-		writeError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "ошибка сервера", err)
+		writeError(w, http.StatusInternalServerError, ErrCodeInternalError, "ошибка сервера", err)
 		return
 	}
 
