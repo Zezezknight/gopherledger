@@ -30,7 +30,10 @@ const (
 	ErrCodeInvalidOrder       = "INVALID_ORDER"
 	ErrCodeOrderExists        = "ORDER_EXISTS"
 	ErrCodeNEB                = "NOT_ENOUGH_BONUSES"
+	ErrCodeTooLargeBody       = "TOO_LARGE_BODY"
 )
+
+const maxBodySize = 1024
 
 type Provider interface {
 	RegisterUser(login, password string) (string, error)
@@ -183,11 +186,16 @@ func (h *Handler) CreateOrder(w http.ResponseWriter, r *http.Request) {
 
 	defer r.Body.Close()
 
-	body, err := io.ReadAll(io.LimitReader(r.Body, 1024))
+	body, err := io.ReadAll(io.LimitReader(r.Body, maxBodySize+1))
 	if err != nil {
 		writeError(w, http.StatusBadRequest, ErrCodeReadError, "не удалось прочитать номер заказа", err)
 		return
 	}
+	if len(body) > maxBodySize {
+		writeError(w, http.StatusRequestEntityTooLarge, ErrCodeTooLargeBody, "тело запроса слишком большое", nil)
+		return
+	}
+
 	orderNum := string(body)
 	orderNum = strings.TrimSpace(orderNum)
 
