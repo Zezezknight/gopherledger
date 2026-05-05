@@ -1,6 +1,7 @@
 package handler
 
 import (
+	"fmt"
 	"gopherledger/internal/ctxutil"
 	"gopherledger/internal/domain"
 	"io"
@@ -76,6 +77,27 @@ func TestHandler_Register(t *testing.T) {
 			},
 			expectedStatus: http.StatusBadRequest,
 		},
+		{
+			name:        "Incorrect format",
+			requestBody: `{"login": "21312" password: pass}`,
+			setupMock: func(f *fakeService) {
+				f.RegisterUserFunc = func(login, password string) (string, error) {
+					t.Error("Сервис не может быть вызван с некорректными полями")
+					return "", nil
+				}
+			},
+			expectedStatus: http.StatusBadRequest,
+		},
+		{
+			name:        "Internal error",
+			requestBody: `{"login": "test", "password": "password"}`,
+			setupMock: func(f *fakeService) {
+				f.RegisterUserFunc = func(login, password string) (string, error) {
+					return "", fmt.Errorf("ошибка сервера")
+				}
+			},
+			expectedStatus: http.StatusInternalServerError,
+		},
 	}
 
 	for _, tt := range tests {
@@ -136,6 +158,38 @@ func TestHandler_Login(t *testing.T) {
 				}
 			},
 			expectedStatus: http.StatusUnauthorized,
+		},
+		{
+			name:        "Empty fields",
+			requestBody: `{"login": "", "password": ""}`,
+			setupMock: func(f *fakeService) {
+				f.LoginUserFunc = func(login, password string) (string, error) {
+					t.Error("Сервис не может быть вызван с пустыми полями")
+					return "", nil
+				}
+			},
+			expectedStatus: http.StatusBadRequest,
+		},
+		{
+			name:        "Incorrect format",
+			requestBody: `{"login": "21312" password: pass}`,
+			setupMock: func(f *fakeService) {
+				f.LoginUserFunc = func(login, password string) (string, error) {
+					t.Error("Сервис не может быть вызван с некорректными полями")
+					return "", nil
+				}
+			},
+			expectedStatus: http.StatusBadRequest,
+		},
+		{
+			name:        "Internal error",
+			requestBody: `{"login": "test", "password": "password"}`,
+			setupMock: func(f *fakeService) {
+				f.LoginUserFunc = func(login, password string) (string, error) {
+					return "", fmt.Errorf("ошибка сервера")
+				}
+			},
+			expectedStatus: http.StatusInternalServerError,
 		},
 	}
 
@@ -211,6 +265,27 @@ func TestHandler_CreateOrder(t *testing.T) {
 				}
 			},
 			expectedStatus: http.StatusOK,
+		},
+		{
+			name:        "Empty field",
+			requestBody: "",
+			setupMock: func(f *fakeService) {
+				f.CreateOrderFunc = func(userID int64, number string) (*domain.Order, error) {
+					t.Error("Сервис не может быть вызван с пустыми полями")
+					return nil, nil
+				}
+			},
+			expectedStatus: http.StatusBadRequest,
+		},
+		{
+			name:        "Internal error",
+			requestBody: "79927398713",
+			setupMock: func(f *fakeService) {
+				f.CreateOrderFunc = func(userID int64, number string) (*domain.Order, error) {
+					return nil, fmt.Errorf("ошибка сервера")
+				}
+			},
+			expectedStatus: http.StatusInternalServerError,
 		},
 	}
 
@@ -326,6 +401,20 @@ func TestHandler_GetBalance(t *testing.T) {
 			expectedStatus: http.StatusOK,
 			expectedBody:   `{"current": 67.0, "withdrawn": 52.0}`,
 		},
+		{
+			name: "Internal error",
+			setupMock: func(f *fakeService) {
+				f.GetBalanceFunc = func(userID int64) (domain.Balance, error) {
+					assert.Equal(t, userID, int64(123))
+					return domain.Balance{
+						Current:   67.0,
+						Withdrawn: 52.0,
+					}, fmt.Errorf("ошибка сервера")
+				}
+			},
+			expectedStatus: http.StatusInternalServerError,
+			expectedBody:   ``,
+		},
 	}
 
 	for _, tt := range tests {
@@ -395,11 +484,32 @@ func TestHandler_Withdraw(t *testing.T) {
 			requestBody: `{"order": "79927398713", "sum": -50.0}`,
 			setupMock: func(f *fakeService) {
 				f.WithdrawFunc = func(userID int64, order string, sum float64) error {
-					t.Error("Service should not be called with negative sum")
+					t.Error("Сервис не может быть вызван с отрицательной суммой")
 					return nil
 				}
 			},
-			expectedStatus: http.StatusBadRequest, // 400
+			expectedStatus: http.StatusBadRequest,
+		},
+		{
+			name:        "Incorrect format",
+			requestBody: `{"order": "79927398713" "sum": -50.0}`,
+			setupMock: func(f *fakeService) {
+				f.WithdrawFunc = func(userID int64, order string, sum float64) error {
+					t.Error("Сервис не может быть вызван при некорректных данных")
+					return nil
+				}
+			},
+			expectedStatus: http.StatusBadRequest,
+		},
+		{
+			name:        "Incorrect format",
+			requestBody: `{"order": "79927398713", "sum": 50.0}`,
+			setupMock: func(f *fakeService) {
+				f.WithdrawFunc = func(userID int64, order string, sum float64) error {
+					return fmt.Errorf("ошибка сервера")
+				}
+			},
+			expectedStatus: http.StatusInternalServerError,
 		},
 	}
 
@@ -463,6 +573,17 @@ func TestHandler_GetWithdrawals(t *testing.T) {
 				}
 			},
 			expectedStatus: http.StatusNoContent,
+			expectedBody:   "",
+		},
+		{
+			name: "Internal error",
+			setupMock: func(f *fakeService) {
+				f.GetWithdrawalsFunc = func(userID int64) ([]domain.Withdrawal, error) {
+					assert.Equal(t, userID, int64(123))
+					return []domain.Withdrawal{}, fmt.Errorf("ошибка сервера")
+				}
+			},
+			expectedStatus: http.StatusInternalServerError,
 			expectedBody:   "",
 		},
 	}
