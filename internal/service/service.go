@@ -182,8 +182,8 @@ func checksum(number int) int {
 // StartAccrualWorker запускает фоновый цикл, который каждые 3 секунды
 // передаёт необработанные заказы в processAllPendingOrders.
 // Останавливается при отмене ctx.
-func (s *Service) StartAccrualWorker(ctx context.Context) {
-	ticker := time.NewTicker(3 * time.Second)
+func (s *Service) StartAccrualWorker(ctx context.Context, accrualInterval int) {
+	ticker := time.NewTicker(time.Duration(accrualInterval) * time.Second)
 	defer ticker.Stop()
 
 	for {
