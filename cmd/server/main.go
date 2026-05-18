@@ -37,18 +37,16 @@ func main() {
 		log.Fatal(err.Error())
 	}
 	st := store.New()
-	svc := service.New(st)
+	svc := service.New(st, cfg.AccrualInterval, cfg.WorkerConcurrency)
 
 	var wg sync.WaitGroup
-	var once sync.Once
 
-	for i := 0; i < cfg.WorkerConcurrency; i++ {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			svc.StartAccrualWorker(ctx, cfg.AccrualInterval)
-		}()
-	}
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		svc.StartAccrualWorker(ctx)
+	}()
+
 	h := handler.New(svc)
 	r := router.New(h, cfg.Log)
 	s := &http.Server{
@@ -61,6 +59,7 @@ func main() {
 	idleConnsClosed := make(chan struct{})
 
 	shutdown := func(reason string) {
+		var once sync.Once
 		once.Do(func() {
 			log.Printf("Завершаем работу: %s", reason)
 

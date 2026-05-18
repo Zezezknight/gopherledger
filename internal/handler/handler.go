@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"gopherledger/internal/ctxutil"
 	"gopherledger/internal/domain"
+	"gopherledger/internal/dto"
 	"io"
 	"log"
 	"net/http"
@@ -232,7 +233,18 @@ func (h *Handler) GetOrders(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusNoContent)
 		return
 	}
-	writeJSON(w, http.StatusOK, orders)
+
+	responseOrders := make([]dto.Order, len(orders))
+	for i, o := range orders {
+		responseOrders[i] = dto.Order{
+			Number:     o.Number,
+			Status:     o.Status,
+			Accrual:    o.Accrual,
+			UploadedAt: o.UploadedAt,
+		}
+	}
+
+	writeJSON(w, http.StatusOK, responseOrders)
 }
 
 // GetBalance обрабатывает GET /api/user/balance.
@@ -244,7 +256,13 @@ func (h *Handler) GetBalance(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, ErrCodeInternalError, "ошибка сервера", err)
 		return
 	}
-	writeJSON(w, http.StatusOK, balance)
+
+	responseBalance := dto.Balance{
+		Current:   balance.Current,
+		Withdrawn: balance.Withdrawn,
+	}
+
+	writeJSON(w, http.StatusOK, responseBalance)
 }
 
 // Withdraw обрабатывает POST /api/user/balance/withdraw.
@@ -298,7 +316,17 @@ func (h *Handler) GetWithdrawals(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusNoContent)
 		return
 	}
-	writeJSON(w, http.StatusOK, withdrawals)
+
+	responseWithdrawals := make([]dto.Withdrawal, len(withdrawals))
+	for i, o := range withdrawals {
+		responseWithdrawals[i] = dto.Withdrawal{
+			OrderNumber: o.OrderNumber,
+			Sum:         o.Sum,
+			ProcessedAt: o.ProcessedAt,
+		}
+	}
+
+	writeJSON(w, http.StatusOK, responseWithdrawals)
 }
 
 // ExportStats обрабатывает POST /api/stats/export.

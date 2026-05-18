@@ -45,13 +45,18 @@ type Service struct {
 	repo             Repository // замените на свой интерфейс в структуре
 	ordersMu         sync.RWMutex
 	processingOrders map[string]bool
+
+	accrualInterval   time.Duration
+	workerConcurrency int
 }
 
 // New создаёт Service.
-func New(repo Repository) *Service {
+func New(repo Repository, accrualInterval int, workerConcurrency int) *Service {
 	return &Service{
-		repo:             repo,
-		processingOrders: make(map[string]bool),
+		repo:              repo,
+		processingOrders:  make(map[string]bool),
+		accrualInterval:   time.Duration(accrualInterval) * time.Second,
+		workerConcurrency: workerConcurrency,
 	}
 }
 
@@ -182,8 +187,8 @@ func checksum(number int) int {
 // StartAccrualWorker запускает фоновый цикл, который каждые 3 секунды
 // передаёт необработанные заказы в processAllPendingOrders.
 // Останавливается при отмене ctx.
-func (s *Service) StartAccrualWorker(ctx context.Context, accrualInterval int) {
-	ticker := time.NewTicker(time.Duration(accrualInterval) * time.Second)
+func (s *Service) StartAccrualWorker(ctx context.Context) {
+	ticker := time.NewTicker(s.accrualInterval)
 	defer ticker.Stop()
 
 	for {
@@ -203,7 +208,7 @@ func (s *Service) processAllPendingOrders(ctx context.Context) {
 	orders, _ := s.repo.GetOrdersForProcessing()
 
 	g, gctx := errgroup.WithContext(ctx)
-	g.SetLimit(5)
+	g.SetLimit(s.workerConcurrency)
 
 	// TODO: итерируйтесь по заказам, пропускайте те что уже в обработке,
 	// для остальных запускайте s.processOrder через g.Go

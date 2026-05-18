@@ -34,27 +34,27 @@ type User struct {
 
 // Order представляет заказ, загруженный пользователем.
 type Order struct {
-	ID         int64     `json:"-"`
-	UserID     int64     `json:"-"`
-	Number     string    `json:"number"`
-	Status     string    `json:"status"`
-	Accrual    float64   `json:"accrual,omitempty"`
-	UploadedAt time.Time `json:"uploaded_at"`
+	ID         int64
+	UserID     int64
+	Number     string
+	Status     string
+	Accrual    float64
+	UploadedAt time.Time
 }
 
 // Balance представляет текущий баланс пользователя.
 type Balance struct {
-	Current   float64 `json:"current"`
-	Withdrawn float64 `json:"withdrawn"`
+	Current   float64
+	Withdrawn float64
 }
 
 // Withdrawal представляет операцию списания баллов.
 type Withdrawal struct {
-	ID          int64     `json:"-"`
-	UserID      int64     `json:"-"`
-	OrderNumber string    `json:"order"`
-	Sum         float64   `json:"sum"`
-	ProcessedAt time.Time `json:"processed_at"`
+	ID          int64
+	UserID      int64
+	OrderNumber string
+	Sum         float64
+	ProcessedAt time.Time
 }
 
 type Stats struct {
