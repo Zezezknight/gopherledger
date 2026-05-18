@@ -50,7 +50,7 @@ func TestService_RegisterUser(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			store := NewFakeStore()
 			tc.prepare(store)
-			svc := New(store)
+			svc := New(store, 3, 5)
 
 			_, err := svc.RegisterUser(tc.login, tc.password)
 
@@ -106,7 +106,7 @@ func TestService_LoginUser(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			store := NewFakeStore()
 			tc.prepare(store)
-			svc := New(store)
+			svc := New(store, 3, 5)
 
 			_, err := svc.LoginUser(tc.login, tc.password)
 
@@ -161,7 +161,7 @@ func TestService_CreateOrder(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			store := NewFakeStore()
 			tc.prepare(store)
-			svc := New(store)
+			svc := New(store, 3, 5)
 
 			_, err := svc.CreateOrder(tc.userID, tc.number)
 
@@ -213,7 +213,7 @@ func TestService_Withdraw(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			store := NewFakeStore()
 			tc.prepare(store)
-			svc := New(store)
+			svc := New(store, 3, 5)
 
 			err := svc.Withdraw(tc.userID, tc.number, tc.sum)
 
@@ -253,7 +253,7 @@ func TestService_GetUserOrders(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			store := NewFakeStore()
 			tc.prepare(store)
-			svc := New(store)
+			svc := New(store, 3, 5)
 
 			orders, err := svc.GetUserOrders(tc.userID)
 
@@ -297,7 +297,7 @@ func TestService_GetBalance(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			store := NewFakeStore()
 			tc.prepare(store)
-			svc := New(store)
+			svc := New(store, 3, 5)
 
 			balance, err := svc.GetBalance(tc.userID)
 
@@ -345,7 +345,7 @@ func TestService_GetWithdrawals(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			store := NewFakeStore()
 			tc.prepare(store)
-			svc := New(store)
+			svc := New(store, 3, 5)
 
 			withdrawals, err := svc.GetWithdrawals(tc.userID)
 
@@ -376,7 +376,7 @@ func TestService_GetServiceStats(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			store := NewFakeStore()
 			tc.prepare(store)
-			svc := New(store)
+			svc := New(store, 3, 5)
 
 			stats, err := svc.GetServiceStats()
 
