@@ -5,10 +5,12 @@ package middleware
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"gopherledger/internal/auth"
 	"gopherledger/internal/userctx"
 	"log"
 	"net/http"
+	"strings"
 	"time"
 )
 
@@ -76,13 +78,19 @@ func Logging(logLevel string) func(http.Handler) http.Handler {
 			}
 
 			next.ServeHTTP(recorder, r)
-			log.Printf("method=%s path=%s status=%d duration=%s", r.Method, r.URL.Path, recorder.status, time.Since(start))
+
+			var sb strings.Builder
+			sb.Grow(512)
+
+			fmt.Fprintf(&sb, "method=%s path=%s status=%d duration=%s", r.Method, r.URL.Path, recorder.status, time.Since(start))
+
 			if logLevel == "debug" {
-				log.Printf("DEBUG Address: %s", r.RemoteAddr)
+				fmt.Fprintf(&sb, "\n  DEBUG Address: %s", r.RemoteAddr)
 				for name, value := range r.Header {
-					log.Printf("DEBUG Header: %s %s", name, value)
+					fmt.Fprintf(&sb, "\n  DEBUG Header: %s=%s", name, strings.Join(value, ", "))
 				}
 			}
+			log.Print(sb.String())
 		})
 	}
 }
