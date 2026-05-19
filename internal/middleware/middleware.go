@@ -6,7 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"gopherledger/internal/auth"
-	"gopherledger/internal/ctxutil"
+	"gopherledger/internal/userctx"
 	"log"
 	"net/http"
 	"time"
@@ -43,7 +43,7 @@ func Auth(next http.Handler) http.Handler {
 			}
 			return
 		}
-		ctx := ctxutil.WithUserID(r.Context(), userID)
+		ctx := userctx.WithUserID(r.Context(), userID)
 		next.ServeHTTP(w, r.WithContext(ctx))
 	})
 }

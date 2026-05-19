@@ -1,10 +1,10 @@
 module gopherledger
 
-go 1.22
+go 1.26
 
 require (
 	github.com/stretchr/testify v1.11.1
-	golang.org/x/sync v0.8.0
+	golang.org/x/sync v0.20.0
 	gopkg.in/yaml.v3 v3.0.1
 )
 

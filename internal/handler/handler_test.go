@@ -2,8 +2,8 @@ package handler
 
 import (
 	"fmt"
-	"gopherledger/internal/ctxutil"
 	"gopherledger/internal/domain"
+	"gopherledger/internal/userctx"
 	"io"
 	"log"
 	"net/http"
@@ -301,7 +301,7 @@ func TestHandler_CreateOrder(t *testing.T) {
 			req := httptest.NewRequest(http.MethodPost, "/api/user/orders", strings.NewReader(tt.requestBody))
 			req.Header.Set("Content-Type", "text/plain")
 
-			ctx := ctxutil.WithUserID(req.Context(), int64(123))
+			ctx := userctx.WithUserID(req.Context(), int64(123))
 			req = req.WithContext(ctx)
 
 			w := httptest.NewRecorder()
@@ -365,7 +365,7 @@ func TestHandler_GetOrders(t *testing.T) {
 			h := New(f)
 
 			req := httptest.NewRequest(http.MethodGet, "/api/user/orders", nil)
-			ctx := ctxutil.WithUserID(req.Context(), int64(123))
+			ctx := userctx.WithUserID(req.Context(), int64(123))
 			req = req.WithContext(ctx)
 
 			w := httptest.NewRecorder()
@@ -424,7 +424,7 @@ func TestHandler_GetBalance(t *testing.T) {
 			h := New(f)
 
 			req := httptest.NewRequest(http.MethodGet, "/api/user/balance", nil)
-			ctx := ctxutil.WithUserID(req.Context(), int64(123))
+			ctx := userctx.WithUserID(req.Context(), int64(123))
 			req = req.WithContext(ctx)
 
 			w := httptest.NewRecorder()
@@ -520,7 +520,7 @@ func TestHandler_Withdraw(t *testing.T) {
 			h := New(f)
 
 			req := httptest.NewRequest(http.MethodPost, "/api/user/balance/withdraw", strings.NewReader(tt.requestBody))
-			ctx := ctxutil.WithUserID(req.Context(), int64(123))
+			ctx := userctx.WithUserID(req.Context(), int64(123))
 			req = req.WithContext(ctx)
 
 			w := httptest.NewRecorder()
@@ -595,7 +595,7 @@ func TestHandler_GetWithdrawals(t *testing.T) {
 			h := New(f)
 
 			req := httptest.NewRequest(http.MethodGet, "/api/user/withdrawals", nil)
-			ctx := ctxutil.WithUserID(req.Context(), int64(123))
+			ctx := userctx.WithUserID(req.Context(), int64(123))
 			req = req.WithContext(ctx)
 
 			w := httptest.NewRecorder()

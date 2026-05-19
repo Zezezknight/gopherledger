@@ -10,9 +10,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"gopherledger/internal/ctxutil"
 	"gopherledger/internal/domain"
 	"gopherledger/internal/dto"
+	"gopherledger/internal/userctx"
 	"io"
 	"log"
 	"net/http"
@@ -183,7 +183,7 @@ func (h *Handler) Login(w http.ResponseWriter, r *http.Request) {
 // 409 Conflict - заказ принадлежит другому пользователю.
 // 422 Unprocessable Entity - номер не прошёл проверку Луна.
 func (h *Handler) CreateOrder(w http.ResponseWriter, r *http.Request) {
-	userID, _ := ctxutil.UserIDFromContext(r.Context())
+	userID, _ := userctx.UserIDFromContext(r.Context())
 
 	defer r.Body.Close()
 
@@ -226,7 +226,7 @@ func (h *Handler) CreateOrder(w http.ResponseWriter, r *http.Request) {
 // GetOrders обрабатывает GET /api/user/orders.
 // 200 OK с JSON-массивом заказов или 204 No Content если заказов нет.
 func (h *Handler) GetOrders(w http.ResponseWriter, r *http.Request) {
-	userID, _ := ctxutil.UserIDFromContext(r.Context())
+	userID, _ := userctx.UserIDFromContext(r.Context())
 
 	orders, _ := h.svc.GetUserOrders(userID)
 	if len(orders) == 0 {
@@ -249,7 +249,7 @@ func (h *Handler) GetOrders(w http.ResponseWriter, r *http.Request) {
 
 // GetBalance обрабатывает GET /api/user/balance.
 func (h *Handler) GetBalance(w http.ResponseWriter, r *http.Request) {
-	userID, _ := ctxutil.UserIDFromContext(r.Context())
+	userID, _ := userctx.UserIDFromContext(r.Context())
 
 	balance, err := h.svc.GetBalance(userID)
 	if err != nil {
@@ -270,7 +270,7 @@ func (h *Handler) GetBalance(w http.ResponseWriter, r *http.Request) {
 // 402 Payment Required при нехватке баллов.
 // 422 Unprocessable Entity при неверном номере заказа.
 func (h *Handler) Withdraw(w http.ResponseWriter, r *http.Request) {
-	userID, _ := ctxutil.UserIDFromContext(r.Context())
+	userID, _ := userctx.UserIDFromContext(r.Context())
 
 	defer r.Body.Close()
 
@@ -305,7 +305,7 @@ func (h *Handler) Withdraw(w http.ResponseWriter, r *http.Request) {
 // GetWithdrawals обрабатывает GET /api/user/withdrawals.
 // 200 OK с массивом или 204 No Content если списаний нет.
 func (h *Handler) GetWithdrawals(w http.ResponseWriter, r *http.Request) {
-	userID, _ := ctxutil.UserIDFromContext(r.Context())
+	userID, _ := userctx.UserIDFromContext(r.Context())
 
 	withdrawals, err := h.svc.GetWithdrawals(userID)
 	if err != nil {
