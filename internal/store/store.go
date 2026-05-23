@@ -4,269 +4,379 @@
 package store
 
 import (
+	"database/sql"
+	"errors"
+	"fmt"
 	"gopherledger/internal/domain"
-	"sort"
-	"sync"
-	"sync/atomic"
-	"time"
+	"log"
+
+	"github.com/jackc/pgx/v5/pgconn"
 )
 
 // Store хранит все данные приложения в памяти.
 // Добавьте средства защиты конкурентного доступа самостоятельно.
 type Store struct {
-	// Мьютексы для различных групп
-	userMu      sync.RWMutex
-	ordersMu    sync.RWMutex
-	balanceMu   sync.RWMutex
-	withdrawnMu sync.RWMutex
-
-	// users хранит пользователей по их ID
-	users map[int64]*domain.User
-
-	// usersByLogin хранит пользователей по логину - для быстрого поиска при авторизации
-	usersByLogin map[string]*domain.User
-
-	// orders хранит заказы по номеру заказа
-	orders map[string]*domain.Order
-
-	// balances хранит текущий баланс каждого пользователя по его ID
-	balances map[int64]*domain.Balance
-
-	// withdrawals хранит историю списаний для каждого пользователя по его ID
-	withdrawals map[int64][]*domain.Withdrawal
-
-	// nextID используется для генерации уникальных числовых ID
-	nextID int64
+	db *sql.DB
 }
 
 // New создаёт и возвращает новое пустое хранилище.
-func New() *Store {
+func New(db *sql.DB) *Store {
 	return &Store{
-		users:        make(map[int64]*domain.User),
-		usersByLogin: make(map[string]*domain.User),
-		orders:       make(map[string]*domain.Order),
-		balances:     make(map[int64]*domain.Balance),
-		withdrawals:  make(map[int64][]*domain.Withdrawal),
+		db: db,
 	}
 }
 
 // CreateUser добавляет нового пользователя.
 // Возвращает domain.ErrUserExists если логин уже занят.
 func (s *Store) CreateUser(login, passwordHash string) (*domain.User, error) {
-	s.userMu.Lock()
-	defer s.userMu.Unlock()
+	tx, err := s.db.Begin()
+	if err != nil {
+		return nil, fmt.Errorf("не удалось начать транзакцию: %w", err)
+	}
+	defer tx.Rollback()
 
-	if _, exists := s.usersByLogin[login]; exists {
-		return nil, domain.ErrUserExists
+	var newID int64
+	userQuery := `INSERT INTO Users (login, password) VALUES ($1, $2) RETURNING id;`
+	err = tx.QueryRow(userQuery, login, passwordHash).Scan(&newID)
+	if err != nil {
+		var pgErr *pgconn.PgError
+		if errors.As(err, &pgErr) {
+			switch pgErr.Code {
+			case "23505":
+				return nil, domain.ErrUserExists
+			}
+		}
+		return nil, fmt.Errorf("ошибка создания пользователя: %w", err)
 	}
 
-	userID := atomic.AddInt64(&s.nextID, 1)
+	balanceQuery := `INSERT INTO Balances (user_id, current, withdrawn) VALUES ($1, 0, 0);`
+	_, err = tx.Exec(balanceQuery, newID)
+	if err != nil {
+		return nil, fmt.Errorf("ошибка создания баланса пользователя: %w", err)
+	}
 
-	newUser := &domain.User{
-		ID:           userID,
+	if err = tx.Commit(); err != nil {
+		return nil, fmt.Errorf("не удалось зафиксировать транзакцию: %w", err)
+	}
+
+	user := &domain.User{
+		ID:           newID,
 		Login:        login,
 		PasswordHash: passwordHash,
 	}
-	s.users[newUser.ID] = newUser
-	s.usersByLogin[newUser.Login] = newUser
-
-	s.balanceMu.Lock()
-	s.balances[newUser.ID] = &domain.Balance{
-		Current:   0.0,
-		Withdrawn: 0.0,
-	}
-	s.balanceMu.Unlock()
-
-	s.withdrawnMu.Lock()
-	s.withdrawals[newUser.ID] = make([]*domain.Withdrawal, 0)
-	s.withdrawnMu.Unlock()
-
-	return newUser, nil
+	return user, nil
 }
 
 // GetUserByLogin возвращает пользователя по логину.
 // Возвращает domain.ErrUserNotFound если пользователь не найден.
 func (s *Store) GetUserByLogin(login string) (*domain.User, error) {
-	s.userMu.RLock()
-	defer s.userMu.RUnlock()
+	var user domain.User
+	query := `SELECT id, login, password FROM Users WHERE login = $1;`
 
-	user, ok := s.usersByLogin[login]
-	if !ok {
-		return nil, domain.ErrUserNotFound
+	err := s.db.QueryRow(query, login).Scan(&user.ID, &user.Login, &user.PasswordHash)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, domain.ErrUserNotFound
+		}
+		return nil, fmt.Errorf("ошибка получения пользователя по логину: %w", err)
 	}
-	return user, nil
+
+	return &user, nil
 }
 
 // CreateOrder добавляет новый заказ для пользователя.
 // Возвращает domain.ErrOrderOwnedByUser если этот пользователь уже загружал этот номер.
 // Возвращает domain.ErrOrderExists если номер принадлежит другому пользователю.
 func (s *Store) CreateOrder(userID int64, number string) (*domain.Order, error) {
-	s.ordersMu.Lock()
-	defer s.ordersMu.Unlock()
+	var orderID int64
 
-	if order, exists := s.orders[number]; exists {
-		if order.UserID == userID {
-			return nil, domain.ErrOrderOwnedByUser
+	insertQuery := `INSERT INTO Orders (user_id, number, status, accrual) VALUES ($1, $2, $3, $4) RETURNING id;`
+
+	err := s.db.QueryRow(insertQuery, userID, number, domain.OrderStatusNew, 0).Scan(&orderID)
+	if err != nil {
+		var pgErr *pgconn.PgError
+		if errors.As(err, &pgErr) && pgErr.Code == "23505" {
+
+			var existingUserID int64
+			selectQuery := `SELECT user_id FROM Orders WHERE number = $1;`
+
+			selectErr := s.db.QueryRow(selectQuery, number).Scan(&existingUserID)
+			if selectErr != nil {
+				return nil, fmt.Errorf("ошибка проверки владельца заказа: %w", selectErr)
+			}
+
+			if existingUserID == userID {
+				return nil, domain.ErrOrderOwnedByUser
+			}
+			return nil, domain.ErrOrderExists
 		}
-		return nil, domain.ErrOrderExists
+
+		return nil, fmt.Errorf("ошибка создания заказа: %w", err)
 	}
 
-	orderID := atomic.AddInt64(&s.nextID, 1)
-
-	newOrder := &domain.Order{
-		ID:         orderID,
-		UserID:     userID,
-		Number:     number,
-		Status:     domain.OrderStatusNew,
-		UploadedAt: time.Now(),
-	}
-
-	s.orders[newOrder.Number] = newOrder
-	return newOrder, nil
+	return &domain.Order{
+		ID:     orderID,
+		UserID: userID,
+		Number: number,
+		Status: domain.OrderStatusNew,
+	}, nil
 }
 
 // GetUserOrders возвращает все заказы пользователя, сначала новые.
 func (s *Store) GetUserOrders(userID int64) ([]domain.Order, error) {
-	s.ordersMu.RLock()
-	defer s.ordersMu.RUnlock()
+	ordersQuery := `SELECT id, user_id, number, status, accrual, created_at FROM Orders WHERE user_id = $1`
+	rows, err := s.db.Query(ordersQuery, userID)
 
-	orders := make([]domain.Order, 0, len(s.orders))
-	for _, order := range s.orders {
-		if order.UserID == userID {
-			orders = append(orders, *order)
-		}
+	if err != nil {
+		return nil, fmt.Errorf("ошибка получения заказов: %w", err)
 	}
-	sort.Slice(orders, func(i, j int) bool {
-		return orders[i].UploadedAt.After(orders[j].UploadedAt)
-	})
+
+	defer func() {
+		if closeErr := rows.Close(); closeErr != nil {
+			log.Printf("ошибка закрытия строк: %v", closeErr)
+		}
+	}()
+
+	orders := make([]domain.Order, 0)
+	for rows.Next() {
+		var o domain.Order
+
+		err = rows.Scan(&o.ID, &o.UserID, &o.Number, &o.Status, &o.Accrual, &o.UploadedAt)
+		if err != nil {
+			return nil, fmt.Errorf("ошибка сканирования строки заказа: %w", err)
+		}
+
+		orders = append(orders, o)
+	}
+
+	if err = rows.Err(); err != nil {
+		return nil, fmt.Errorf("ошибка во время чтения строк заказов: %w", err)
+	}
+
 	return orders, nil
 }
 
 // GetOrdersForProcessing возвращает все заказы в статусе NEW или PROCESSING.
 func (s *Store) GetOrdersForProcessing() ([]domain.Order, error) {
-	s.ordersMu.RLock()
-	defer s.ordersMu.RUnlock()
+	ordersQuery := `SELECT id, user_id, number, status, accrual, created_at FROM Orders WHERE status IN ($1, $2);`
+	rows, err := s.db.Query(ordersQuery, domain.OrderStatusNew, domain.OrderStatusProcessing)
 
-	orders := make([]domain.Order, 0, len(s.orders))
-	for _, order := range s.orders {
-		if order.Status == domain.OrderStatusProcessing || order.Status == domain.OrderStatusNew {
-			orders = append(orders, *order)
-		}
+	if err != nil {
+		return nil, fmt.Errorf("ошибка получения заказов: %w", err)
 	}
+
+	defer func() {
+		if closeErr := rows.Close(); closeErr != nil {
+			log.Printf("ошибка закрытия строк: %v", closeErr)
+		}
+	}()
+
+	orders := make([]domain.Order, 0)
+	for rows.Next() {
+		var o domain.Order
+
+		err = rows.Scan(&o.ID, &o.UserID, &o.Number, &o.Status, &o.Accrual, &o.UploadedAt)
+		if err != nil {
+			return nil, fmt.Errorf("ошибка сканирования строки заказа: %w", err)
+		}
+
+		orders = append(orders, o)
+	}
+
+	if err = rows.Err(); err != nil {
+		return nil, fmt.Errorf("ошибка во время чтения строк заказов: %w", err)
+	}
+
 	return orders, nil
 }
 
 // UpdateOrderStatus обновляет статус и начисление заказа.
 // Если статус PROCESSED и accrual > 0, баланс пользователя пополняется.
 func (s *Store) UpdateOrderStatus(number, status string, accrual float64) error {
-	s.ordersMu.Lock()
-	defer s.ordersMu.Unlock()
+	tx, err := s.db.Begin()
+	if err != nil {
+		return fmt.Errorf("не удалось начать транзакцию: %w", err)
+	}
+	defer tx.Rollback()
 
-	order, ok := s.orders[number]
-	if !ok {
-		return domain.ErrInvalidOrder
+	var userID int64
+	updateOrderQuery := `
+        UPDATE Orders 
+        SET status = $1, accrual = $2 
+        WHERE number = $3 
+        RETURNING user_id;`
+
+	err = tx.QueryRow(updateOrderQuery, status, accrual, number).Scan(&userID)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return domain.ErrInvalidOrder
+		}
+		return fmt.Errorf("ошибка обновления статуса заказа: %w", err)
 	}
 
 	if status == domain.OrderStatusProcessed && accrual > 0 {
-		s.balanceMu.Lock()
-		balance, ok := s.balances[order.UserID]
-		if !ok {
-			s.balanceMu.Unlock()
-			return domain.ErrUserNotFound
+
+		updateBalanceQuery := `
+            UPDATE Balances 
+            SET current = current + $1 
+            WHERE user_id = $2;`
+
+		res, err := tx.Exec(updateBalanceQuery, accrual, userID)
+		if err != nil {
+			return fmt.Errorf("ошибка начисления баллов на баланс: %w", err)
 		}
-		balance.Current += accrual
-		s.balanceMu.Unlock()
+
+		rowsAffected, err := res.RowsAffected()
+		if err != nil {
+			return fmt.Errorf("ошибка проверки затронутых строк баланса: %w", err)
+		}
+		if rowsAffected == 0 {
+			return fmt.Errorf("баланс для пользователя %d не найден", userID)
+		}
 	}
 
-	order.Status = status
-	order.Accrual = accrual
+	if err = tx.Commit(); err != nil {
+		return fmt.Errorf("не удалось зафиксировать транзакцию: %w", err)
+	}
+
 	return nil
 }
 
 // GetBalance возвращает баланс пользователя.
 func (s *Store) GetBalance(userID int64) (domain.Balance, error) {
-	s.balanceMu.RLock()
-	defer s.balanceMu.RUnlock()
-
-	balance, ok := s.balances[userID]
-	if !ok {
-		return domain.Balance{}, domain.ErrUserNotFound
+	balanceQuery := `SELECT current, withdrawn FROM Balances WHERE user_id = $1`
+	var balance domain.Balance
+	err := s.db.QueryRow(balanceQuery, userID).Scan(&balance.Current, &balance.Withdrawn)
+	if err != nil {
+		return domain.Balance{}, fmt.Errorf("ошибка получения баланса: %w", err)
 	}
-
-	return *balance, nil
+	return balance, nil
 }
 
 // Withdraw списывает сумму с баланса и записывает операцию.
 // Возвращает domain.ErrInsufficientFunds если баланса не хватает.
 // Обе операции должны быть атомарны: либо обе успешны, либо ни одна.
 func (s *Store) Withdraw(userID int64, orderNumber string, sum float64) error {
-	s.balanceMu.Lock()
-	defer s.balanceMu.Unlock()
+	tx, err := s.db.Begin()
+	if err != nil {
+		return fmt.Errorf("не удалось начать транзакцию: %w", err)
+	}
+	defer tx.Rollback()
 
-	balance, ok := s.balances[userID]
-	if !ok {
-		return domain.ErrUserNotFound
+	balanceQuery := `
+		UPDATE Balances 
+		SET current = current - $1, withdrawn = withdrawn + $1 
+        WHERE user_id = $2 AND current >= $1;`
+
+	res, err := tx.Exec(balanceQuery, sum, userID)
+	if err != nil {
+		return fmt.Errorf("ошибка выполнения списания: %w", err)
 	}
 
-	if balance.Current < sum {
+	rowsAffected, err := res.RowsAffected()
+	if err != nil {
+		return fmt.Errorf("ошибка проверки затронутых строк: %w", err)
+	}
+
+	if rowsAffected == 0 {
 		return domain.ErrInsufficientFunds
 	}
-	balance.Current -= sum
-	balance.Withdrawn += sum
 
-	s.withdrawnMu.Lock()
-	withdrawalID := atomic.AddInt64(&s.nextID, 1)
-	s.withdrawals[userID] = append(s.withdrawals[userID], &domain.Withdrawal{
-		ID:          withdrawalID,
-		UserID:      userID,
-		OrderNumber: orderNumber,
-		Sum:         sum,
-		ProcessedAt: time.Now(),
-	})
-	s.withdrawnMu.Unlock()
+	withdrawalQuery := `INSERT INTO Withdrawals (user_id, order_number, sum) VALUES ($1, $2, $3)`
+	_, err = tx.Exec(withdrawalQuery, userID, orderNumber, sum)
+	if err != nil {
+		return fmt.Errorf("ошибка записи списания: %w", err)
+	}
+
+	if err = tx.Commit(); err != nil {
+		return fmt.Errorf("не удалось зафиксировать транзакцию: %w", err)
+	}
 	return nil
 }
 
 // GetWithdrawals возвращает историю списаний пользователя, сначала новые.
 func (s *Store) GetWithdrawals(userID int64) ([]domain.Withdrawal, error) {
-	s.withdrawnMu.RLock()
-	defer s.withdrawnMu.RUnlock()
+	withdrawalsQuery := `SELECT id, user_id, order_num, sum, processed_at 
+						 FROM Withdrawals 
+						 WHERE user_id = $1 
+						 ORDER BY processed_at DESC`
 
-	source, ok := s.withdrawals[userID]
-	if !ok {
-		return nil, domain.ErrUserNotFound
+	rows, err := s.db.Query(withdrawalsQuery, userID)
+
+	if err != nil {
+		return nil, fmt.Errorf("ошибка получения списаний: %w", err)
 	}
 
-	userWithdrawals := make([]domain.Withdrawal, 0, len(source))
+	defer func() {
+		if closeErr := rows.Close(); closeErr != nil {
+			log.Printf("ошибка закрытия строк: %v", closeErr)
+		}
+	}()
 
-	for i := len(source) - 1; i >= 0; i-- {
-		userWithdrawals = append(userWithdrawals, *source[i])
+	withdrawals := make([]domain.Withdrawal, 0)
+	for rows.Next() {
+		var w domain.Withdrawal
+
+		err = rows.Scan(&w.ID, &w.UserID, &w.OrderNumber, &w.Sum, &w.ProcessedAt)
+		if err != nil {
+			return nil, fmt.Errorf("ошибка сканирования строки списания: %w", err)
+		}
+
+		withdrawals = append(withdrawals, w)
 	}
-	return userWithdrawals, nil
+
+	if err = rows.Err(); err != nil {
+		return nil, fmt.Errorf("ошибка во время чтения строк списаний: %w", err)
+	}
+
+	return withdrawals, nil
 }
 
 // GetStats возвращает основную статистику по сервису
 func (s *Store) GetStats() (domain.Stats, error) {
-	stats := domain.Stats{
-		OrdersByStatus: make(map[string]int64),
+	query := `
+        WITH 
+        user_stats AS (
+            SELECT COUNT(*) AS total_users FROM Users
+        ),
+        order_sums AS (
+            SELECT COALESCE(SUM(accrual), 0) AS total_accrual FROM Orders
+        ),
+        balance_sums AS (
+            SELECT COALESCE(SUM(withdrawn), 0) AS total_withdrawn FROM Balances
+        ),
+        order_counts AS (
+            SELECT status, COUNT(*) AS cnt FROM Orders GROUP BY status
+        )
+        SELECT 
+            u.total_users, 
+            o_sum.total_accrual, 
+            b_sum.total_withdrawn,
+            COALESCE(jsonb_object_agg(o_cnt.status, o_cnt.cnt), '{}'::jsonb) AS orders_by_status
+        FROM user_stats u
+        CROSS JOIN order_sums o_sum
+        CROSS JOIN balance_sums b_sum
+        LEFT JOIN order_counts o_cnt ON true
+        GROUP BY u.total_users, o_sum.total_accrual, b_sum.total_withdrawn;
+    `
+
+	var stats domain.Stats
+	var jsonStatuses map[string]int64
+
+	err := s.db.QueryRow(query).Scan(
+		&stats.TotalUsers,
+		&stats.TotalAccrual,
+		&stats.TotalWithdrawn,
+		&jsonStatuses,
+	)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return domain.Stats{OrdersByStatus: make(map[string]int64)}, nil
+		}
+		return domain.Stats{}, fmt.Errorf("ошибка сбора статистики: %w", err)
 	}
 
-	s.userMu.RLock()
-	stats.TotalUsers = int64(len(s.users))
-	s.userMu.RUnlock()
-
-	s.ordersMu.RLock()
-	for _, order := range s.orders {
-		stats.OrdersByStatus[order.Status]++
-	}
-	s.ordersMu.RUnlock()
-
-	s.balanceMu.RLock()
-	for _, balance := range s.balances {
-		stats.TotalAccrual += balance.Current + balance.Withdrawn
-		stats.TotalWithdrawn += balance.Withdrawn
-	}
-	s.balanceMu.RUnlock()
+	stats.OrdersByStatus = jsonStatuses
 
 	return stats, nil
 }
