@@ -5,6 +5,7 @@ package store
 
 import (
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"gopherledger/internal/domain"
@@ -296,7 +297,7 @@ func (s *Store) Withdraw(userID int64, orderNumber string, sum float64) error {
 
 // GetWithdrawals возвращает историю списаний пользователя, сначала новые.
 func (s *Store) GetWithdrawals(userID int64) ([]domain.Withdrawal, error) {
-	withdrawalsQuery := `SELECT id, user_id, order_num, sum, processed_at 
+	withdrawalsQuery := `SELECT id, user_id, order_number, sum, processed_at 
 						 FROM Withdrawals 
 						 WHERE user_id = $1 
 						 ORDER BY processed_at DESC`
@@ -336,47 +337,39 @@ func (s *Store) GetWithdrawals(userID int64) ([]domain.Withdrawal, error) {
 func (s *Store) GetStats() (domain.Stats, error) {
 	query := `
         WITH 
-        user_stats AS (
-            SELECT COUNT(*) AS total_users FROM Users
-        ),
-        order_sums AS (
-            SELECT COALESCE(SUM(accrual), 0) AS total_accrual FROM Orders
-        ),
-        balance_sums AS (
-            SELECT COALESCE(SUM(withdrawn), 0) AS total_withdrawn FROM Balances
-        ),
+        user_stats AS (SELECT COUNT(*) AS total_users FROM Users),
+        order_sums AS (SELECT COALESCE(SUM(accrual), 0) AS total_accrual FROM Orders),
+        balance_sums AS (SELECT COALESCE(SUM(withdrawn), 0) AS total_withdrawn FROM Balances),
         order_counts AS (
-            SELECT status, COUNT(*) AS cnt FROM Orders GROUP BY status
+            SELECT COALESCE(jsonb_object_agg(status, cnt), '{}'::jsonb) AS statuses_json
+            FROM (SELECT status, COUNT(*) AS cnt FROM Orders GROUP BY status) sub
         )
-        SELECT 
-            u.total_users, 
-            o_sum.total_accrual, 
-            b_sum.total_withdrawn,
-            COALESCE(jsonb_object_agg(o_cnt.status, o_cnt.cnt), '{}'::jsonb) AS orders_by_status
+        SELECT u.total_users, o_sum.total_accrual, b_sum.total_withdrawn, o_cnt.statuses_json
         FROM user_stats u
         CROSS JOIN order_sums o_sum
         CROSS JOIN balance_sums b_sum
-        LEFT JOIN order_counts o_cnt ON true
-        GROUP BY u.total_users, o_sum.total_accrual, b_sum.total_withdrawn;
+        CROSS JOIN order_counts o_cnt;
     `
 
 	var stats domain.Stats
-	var jsonStatuses map[string]int64
+	var rawJSON []byte
 
 	err := s.db.QueryRow(query).Scan(
 		&stats.TotalUsers,
 		&stats.TotalAccrual,
 		&stats.TotalWithdrawn,
-		&jsonStatuses,
+		&rawJSON, // Читаем байты сюда
 	)
 	if err != nil {
-		if errors.Is(err, sql.ErrNoRows) {
-			return domain.Stats{OrdersByStatus: make(map[string]int64)}, nil
-		}
-		return domain.Stats{}, fmt.Errorf("ошибка сбора статистики: %w", err)
+		return domain.Stats{}, fmt.Errorf("ошибка сбора статистики из БД: %w", err)
 	}
 
-	stats.OrdersByStatus = jsonStatuses
+	stats.OrdersByStatus = make(map[string]int64)
+	if len(rawJSON) > 0 {
+		if err := json.Unmarshal(rawJSON, &stats.OrdersByStatus); err != nil {
+			return domain.Stats{}, fmt.Errorf("ошибка десериализации статусов: %w", err)
+		}
+	}
 
 	return stats, nil
 }

@@ -14,6 +14,7 @@ import (
 	"context"
 	"errors"
 	"gopherledger/internal/config"
+	"gopherledger/internal/database"
 	"gopherledger/internal/handler"
 	"gopherledger/internal/router"
 	"gopherledger/internal/service"
@@ -21,6 +22,7 @@ import (
 	"log"
 	"net"
 	"net/http"
+	"os"
 	"os/signal"
 	"strconv"
 	"sync"
@@ -36,7 +38,27 @@ func main() {
 	if err != nil {
 		log.Fatal(err.Error())
 	}
-	st := store.New()
+
+	dsn := os.Getenv("DB_DSN")
+	db, err := database.New(dsn)
+	if db != nil {
+		defer func() {
+			log.Printf("Закрываем подключение к базе данных")
+			if closeErr := db.Close(); closeErr != nil {
+				log.Println(err.Error())
+			}
+		}()
+	}
+
+	if err != nil {
+		log.Fatalf("ошибка подключения к базе данных: %w", err)
+	}
+
+	if err = database.RunMigrations(db); err != nil {
+		log.Fatal(err)
+	}
+
+	st := store.New(db)
 	svc := service.New(st, cfg.AccrualInterval, cfg.WorkerConcurrency)
 
 	var wg sync.WaitGroup

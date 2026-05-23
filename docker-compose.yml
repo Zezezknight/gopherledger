@@ -1,0 +1,37 @@
+services:
+  db:
+    image: postgres:18
+    restart: always
+    environment:
+      POSTGRES_PASSWORD: secret
+    volumes:
+      - pgdata:/var/lib/postgresql/18/docker
+      - ./init-scripts:/docker-entrypoint-initdb.d
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+    networks:
+      - database_net
+    ports:
+      - "5432:5432"
+
+  app:
+    build: .
+    environment: 
+      DB_DSN: "postgres://gopherledger_app:Zezezknight2007!@db:5432/gopherledgerdb?sslmode=disable"
+    depends_on:
+      db:
+        condition: service_healthy
+    networks:
+      - database_net
+    ports:
+      - "8080:8080"
+
+volumes:
+  pgdata:
+
+networks:
+  database_net:
+
