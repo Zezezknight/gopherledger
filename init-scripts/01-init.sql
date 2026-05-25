@@ -1,6 +1,6 @@
 CREATE DATABASE gopherledgerdb;
 
-CREATE ROLE gopherledger_app WITH LOGIN PASSWORD 'Zezezknight2007!';
+CREATE ROLE gopherledger_app WITH LOGIN PASSWORD 'goiscool!!!';
 
 \c gopherledgerdb
 

@@ -20,7 +20,7 @@ services:
   app:
     build: .
     environment: 
-      DB_DSN: "postgres://gopherledger_app:Zezezknight2007!@db:5432/gopherledgerdb?sslmode=disable"
+      DB_DSN: "postgres://gopherledger_app:goiscool!!!@db:5432/gopherledgerdb?sslmode=disable"
     depends_on:
       db:
         condition: service_healthy
