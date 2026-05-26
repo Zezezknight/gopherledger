@@ -14,6 +14,10 @@ import (
 	"time"
 )
 
+type TokenValidator interface {
+	ValidateToken(tokenString string) (int64, error)
+}
+
 // Auth проверяет токен из заголовка Authorization и помещает ID пользователя в контекст.
 // Запросы без валидного токена получают ответ 401 Unauthorized.
 //
@@ -22,32 +26,32 @@ import (
 //   - проверить токен через пакет auth
 //   - поместить ID пользователя в контекст запроса
 //   - передать управление следующему handler или вернуть 401
-func Auth(next http.Handler) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		token := r.Header.Get("Authorization")
-		userID, err := auth.ValidateToken(token)
-		if errors.Is(err, auth.ErrInvalidToken) {
-			log.Printf("ошибка code=%s status=%d: %v", "UNAUTHORIZED", http.StatusUnauthorized, nil)
-			w.Header().Set("Content-Type", "application/json")
-			w.WriteHeader(http.StatusUnauthorized)
+func Auth(tv TokenValidator) func(http.Handler) http.Handler {
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			token := r.Header.Get("Authorization")
 
-			enc := json.NewEncoder(w)
-			v := struct {
-				Code    string `json:"code"`
-				Message string `json:"message"`
-			}{
-				Code:    "UNAUTHORIZED",
-				Message: "в доступе отказано",
+			userID, err := tv.ValidateToken(token)
+
+			if errors.Is(err, auth.ErrInvalidToken) {
+				log.Printf("ошибка code=%s status=%d", "UNAUTHORIZED", http.StatusUnauthorized)
+				w.Header().Set("Content-Type", "application/json")
+				w.WriteHeader(http.StatusUnauthorized)
+
+				json.NewEncoder(w).Encode(struct {
+					Code    string `json:"code"`
+					Message string `json:"message"`
+				}{
+					Code:    "UNAUTHORIZED",
+					Message: "в доступе отказано",
+				})
+				return
 			}
-			err = enc.Encode(v)
-			if err != nil {
-				log.Printf("ошибка сериализации JSON: %v", err)
-			}
-			return
-		}
-		ctx := userctx.WithUserID(r.Context(), userID)
-		next.ServeHTTP(w, r.WithContext(ctx))
-	})
+
+			ctx := userctx.WithUserID(r.Context(), userID)
+			next.ServeHTTP(w, r.WithContext(ctx))
+		})
+	}
 }
 
 // statusRecorder оборачивает http.ResponseWriter для перехвата статус-кода.

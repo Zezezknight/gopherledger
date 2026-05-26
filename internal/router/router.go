@@ -24,26 +24,20 @@ import (
 //	POST /api/user/balance/withdraw
 //	GET  /api/user/withdrawals
 //	POST /api/stats/export
-func New(h *handler.Handler, logLevel string) http.Handler {
+func New(h *handler.Handler, tv middleware.TokenValidator, logLevel string) http.Handler {
 	mux := http.NewServeMux()
 
 	mux.HandleFunc("POST /api/user/register", h.Register)
 	mux.HandleFunc("POST /api/user/login", h.Login)
 
-	protectedMux := http.NewServeMux()
+	authMiddleware := middleware.Auth(tv)
 
-	protectedMux.HandleFunc("POST /api/user/orders", h.CreateOrder)
-	protectedMux.HandleFunc("GET /api/user/orders", h.GetOrders)
-	protectedMux.HandleFunc("GET /api/user/balance", h.GetBalance)
-	protectedMux.HandleFunc("POST /api/user/balance/withdraw", h.Withdraw)
-	protectedMux.HandleFunc("GET /api/user/withdrawals", h.GetWithdrawals)
-	protectedMux.HandleFunc("POST /api/stats/export", h.ExportStats)
-
-	mux.Handle("/api/user/orders", middleware.Auth(protectedMux))
-	mux.Handle("/api/stats/export", middleware.Auth(protectedMux))
-	mux.Handle("/api/user/balance", middleware.Auth(protectedMux))
-	mux.Handle("/api/user/balance/withdraw", middleware.Auth(protectedMux))
-	mux.Handle("/api/user/withdrawals", middleware.Auth(protectedMux))
+	mux.Handle("POST /api/user/orders", authMiddleware(http.HandlerFunc(h.CreateOrder)))
+	mux.Handle("GET /api/user/orders", authMiddleware(http.HandlerFunc(h.GetOrders)))
+	mux.Handle("GET /api/user/balance", authMiddleware(http.HandlerFunc(h.GetBalance)))
+	mux.Handle("POST /api/user/balance/withdraw", authMiddleware(http.HandlerFunc(h.Withdraw)))
+	mux.Handle("GET /api/user/withdrawals", authMiddleware(http.HandlerFunc(h.GetWithdrawals)))
+	mux.Handle("POST /api/stats/export", authMiddleware(http.HandlerFunc(h.ExportStats)))
 
 	return middleware.Recover(middleware.Logging(logLevel)(mux))
 }
