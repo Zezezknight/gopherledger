@@ -13,6 +13,7 @@ package main
 import (
 	"context"
 	"errors"
+	"gopherledger/internal/auth"
 	"gopherledger/internal/config"
 	"gopherledger/internal/database"
 	"gopherledger/internal/handler"
@@ -58,8 +59,9 @@ func main() {
 		log.Fatal(err)
 	}
 
+	tm := auth.New(15*time.Minute, "secret-123")
 	st := store.New(db)
-	svc := service.New(st, cfg.AccrualInterval, cfg.WorkerConcurrency)
+	svc := service.New(st, tm, cfg.AccrualInterval, cfg.WorkerConcurrency)
 
 	var wg sync.WaitGroup
 
@@ -70,7 +72,7 @@ func main() {
 	}()
 
 	h := handler.New(svc)
-	r := router.New(h, cfg.Log)
+	r := router.New(h, tm, cfg.Log)
 	s := &http.Server{
 		Addr:           net.JoinHostPort(cfg.Host, strconv.Itoa(cfg.Port)),
 		Handler:        r,

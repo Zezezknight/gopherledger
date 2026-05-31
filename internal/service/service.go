@@ -14,7 +14,6 @@ import (
 	"sync"
 	"time"
 
-	"gopherledger/internal/auth"
 	"gopherledger/internal/domain"
 
 	"golang.org/x/sync/errgroup"
@@ -36,6 +35,10 @@ type Repository interface {
 	GetStats() (domain.Stats, error)
 }
 
+type TokenGenerator interface {
+	GenerateToken(userID int64) (string, error)
+}
+
 // Service реализует бизнес-логику приложения.
 // Замените поле repo в структуре на свой интерфейс.
 //
@@ -43,6 +46,7 @@ type Repository interface {
 // Защитите конкурентный доступ к этому полю самостоятельно.
 type Service struct {
 	repo             Repository // замените на свой интерфейс в структуре
+	tg               TokenGenerator
 	ordersMu         sync.RWMutex
 	processingOrders map[string]bool
 
@@ -51,9 +55,10 @@ type Service struct {
 }
 
 // New создаёт Service.
-func New(repo Repository, accrualInterval int, workerConcurrency int) *Service {
+func New(repo Repository, tg TokenGenerator, accrualInterval int, workerConcurrency int) *Service {
 	return &Service{
 		repo:              repo,
+		tg:                tg,
 		processingOrders:  make(map[string]bool),
 		accrualInterval:   time.Duration(accrualInterval) * time.Second,
 		workerConcurrency: workerConcurrency,
@@ -74,7 +79,7 @@ func (s *Service) RegisterUser(login, password string) (string, error) {
 		return "", err
 	}
 
-	token, err := auth.GenerateToken(user.ID)
+	token, err := s.tg.GenerateToken(user.ID)
 	if err != nil {
 		return "", err
 	}
@@ -93,7 +98,7 @@ func (s *Service) LoginUser(login, password string) (string, error) {
 		return "", domain.ErrInvalidPassword
 	}
 
-	token, err := auth.GenerateToken(user.ID)
+	token, err := s.tg.GenerateToken(user.ID)
 	if err != nil {
 		return "", err
 	}
