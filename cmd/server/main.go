@@ -52,7 +52,7 @@ func main() {
 	}
 
 	if err != nil {
-		log.Fatalf("ошибка подключения к базе данных: %w", err)
+		log.Fatalf("ошибка подключения к базе данных: %v", err)
 	}
 
 	if err = database.RunMigrations(db); err != nil {

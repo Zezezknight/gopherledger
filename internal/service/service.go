@@ -225,6 +225,7 @@ func (s *Service) processAllPendingOrders(ctx context.Context) {
 			continue
 		}
 		s.processingOrders[num] = true
+		s.repo.UpdateOrderStatus(num, domain.OrderStatusProcessing, 0)
 		s.ordersMu.Unlock()
 		g.Go(func() error {
 			s.processOrder(gctx, num)
