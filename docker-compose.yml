@@ -2,8 +2,8 @@ services:
   db:
     image: postgres:18
     restart: always
-    environment:
-      POSTGRES_PASSWORD: secret
+    env_file:
+      - .env
     volumes:
       - pgdata:/var/lib/postgresql/18/docker
       - ./init-scripts:/docker-entrypoint-initdb.d
@@ -19,8 +19,8 @@ services:
 
   app:
     build: .
-    environment: 
-      DB_DSN: "postgres://gopherledger_app:goiscool!!!@db:5432/gopherledgerdb?sslmode=disable"
+    env_file:
+      - .env
     depends_on:
       db:
         condition: service_healthy
@@ -28,7 +28,7 @@ services:
       - database_net
       - default
     ports:
-      - "8080:8080"
+      - "${SERVER_PORT}:${SERVER_PORT}"
     dns:
       - 8.8.8.8
       - 1.1.1.1

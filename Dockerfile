@@ -22,7 +22,5 @@ COPY --from=builder /app/main /main
 
 COPY --from=builder /app/config.yaml /config.yaml
 
-EXPOSE 8080
-
 CMD ["/main"]
 

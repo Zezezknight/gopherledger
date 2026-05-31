@@ -1,25 +1,32 @@
-// Пакет config загружает конфигурацию приложения из YAML-файла.
-// Реализуйте этот пакет самостоятельно.
 package config
 
 import (
 	"fmt"
+	"log"
 	"os"
 	"slices"
+	"strconv"
 
-	"gopkg.in/yaml.v3"
+	"github.com/joho/godotenv"
 )
 
 var logLevels = []string{"fatal", "error", "warn", "info", "debug"}
 
 // Config содержит параметры запуска сервера.
-// Изучите config.yaml и добавьте поля самостоятельно.
 type Config struct {
-	Host              string `yaml:"server_host"`
-	Port              int    `yaml:"server_port"`
-	Log               string `yaml:"log_level"`
-	AccrualInterval   int    `yaml:"accrual_interval_seconds"`
-	WorkerConcurrency int    `yaml:"worker_concurrency"`
+	Host              string `env:"SERVER_HOST"`
+	Port              int    `env:"SERVER_PORT"`
+	Log               string `env:"LOG_LEVEL"`
+	AccrualInterval   int    `env:"ACCRUAL_INTERVAL"`
+	WorkerConcurrency int    `env:"WORKER_CONCURRENCY"`
+
+	GoogleClientID    string `env:"GOOGLE_CLIENT_ID"`
+	GoogleSecret      string `env:"GOOGLE_CLIENT_SECRET"`
+	GoogleRedirectURL string `env:"GOOGLE_REDIRECT_URL"`
+
+	DSN string `env:"DSN"`
+
+	JWTSecret string `json:"JWT_SECRET"`
 }
 
 func (c *Config) Validate() error {
@@ -33,36 +40,74 @@ func (c *Config) Validate() error {
 		return fmt.Errorf("интервал не может быть отрицательным: %d", c.AccrualInterval)
 	}
 	if c.WorkerConcurrency <= 0 {
-		return fmt.Errorf("количество воркеров не может быть отрицательным: %d", c.WorkerConcurrency)
+		return fmt.Errorf("количество воркеров должно быть больше нуля: %d", c.WorkerConcurrency)
+	}
+	if c.GoogleClientID == "" || c.GoogleSecret == "" {
+		return fmt.Errorf("секреты для google oauth не могут быть пустыми")
+	}
+	if c.DSN == "" {
+		return fmt.Errorf("строка для подключения к бд не может быть пустой")
+	}
+	if c.JWTSecret == "" {
+		return fmt.Errorf("секрет для JWT не может быть пустым")
+	}
+	if c.GoogleRedirectURL == "" {
+		return fmt.Errorf("строка для редиректа с Google не может быть пустой")
 	}
 	return nil
 }
 
-// Load читает конфигурацию из файла config.yaml.
-// Если файл не найден или поле не задано, применяются значения по умолчанию.
+// Load читает конфигурацию из окружения (.env или системных переменных)
 func Load() (*Config, error) {
-	config := Config{
-		Host:              "localhost",
-		Port:              8080,
-		Log:               "info",
-		AccrualInterval:   3,
-		WorkerConcurrency: 5,
+	err := godotenv.Load()
+	if err != nil {
+		log.Printf("ошибка чтения .env файла: %v", err)
 	}
 
-	yamlFile, err := os.ReadFile("config.yaml")
+	// Читаем строки
+	host := getEnv("SERVER_HOST", "0.0.0.0")
+	portStr := getEnv("SERVER_PORT", "8080")
+	logLevel := getEnv("LOG_LEVEL", "info")
+
+	portNum, err := strconv.Atoi(portStr)
 	if err != nil {
-		if os.IsNotExist(err) {
-			return &config, nil
-		}
-		return nil, fmt.Errorf("ошибка чтения config-файла: %w", err)
-	}
-	err = yaml.Unmarshal(yamlFile, &config)
-	if err != nil {
-		return nil, fmt.Errorf("ошибка десериализации config-файла: %w", err)
+		return nil, fmt.Errorf("порт должен быть числом: %s", portStr)
 	}
 
-	if err = config.Validate(); err != nil {
-		return nil, fmt.Errorf("ошибка валидации: %w", err)
+	accrualIntervalNum, err := strconv.Atoi(getEnv("ACCRUAL_INTERVAL", "3"))
+	if err != nil {
+		return nil, fmt.Errorf("интервал должен быть числом")
 	}
-	return &config, nil
+
+	workerConcurrencyNum, err := strconv.Atoi(getEnv("WORKER_CONCURRENCY", "5"))
+	if err != nil {
+		return nil, fmt.Errorf("количество воркеров должно быть числом")
+	}
+
+	conf := Config{
+		Host:              host,
+		Port:              portNum,
+		Log:               logLevel,
+		AccrualInterval:   accrualIntervalNum,
+		WorkerConcurrency: workerConcurrencyNum,
+		GoogleClientID:    os.Getenv("GOOGLE_CLIENT_ID"),
+		GoogleSecret:      os.Getenv("GOOGLE_CLIENT_SECRET"),
+		GoogleRedirectURL: os.Getenv("GOOGLE_REDIRECT_URL"),
+		DSN:               os.Getenv("DSN"),
+		JWTSecret:         os.Getenv("JWT_SECRET"),
+	}
+
+	if err := conf.Validate(); err != nil {
+		return nil, fmt.Errorf("ошибка валидации конфига: %w", err)
+	}
+
+	return &conf, nil
+}
+
+// Хелпер для подстановки дефолтных значений, если переменная не задана
+func getEnv(key, defaultValue string) string {
+	if value, exists := os.LookupEnv(key); exists {
+		return value
+	}
+	return defaultValue
 }

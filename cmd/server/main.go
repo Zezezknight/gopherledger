@@ -23,7 +23,6 @@ import (
 	"log"
 	"net"
 	"net/http"
-	"os"
 	"os/signal"
 	"strconv"
 	"sync"
@@ -40,8 +39,7 @@ func main() {
 		log.Fatal(err.Error())
 	}
 
-	dsn := os.Getenv("DB_DSN")
-	db, err := database.New(dsn)
+	db, err := database.New(cfg.DSN)
 	if db != nil {
 		defer func() {
 			log.Printf("Закрываем подключение к базе данных")
@@ -59,14 +57,11 @@ func main() {
 		log.Fatal(err)
 	}
 
-	googleClientID := os.Getenv("GOOGLE_CLIENT_ID")
-	googleClientSecret := os.Getenv("GOOGLE_CLIENT_SECRET")
-
 	providers := map[string]auth.OAuthProvider{
-		"google": auth.NewGoogleProvider(googleClientID, googleClientSecret, "http://localhost:8080/api/user/callback/google"),
+		"google": auth.NewGoogleProvider(cfg.GoogleClientID, cfg.GoogleSecret, cfg.GoogleRedirectURL),
 	}
 
-	tm := auth.New(15*time.Minute, "secret-123")
+	tm := auth.New(15*time.Minute, cfg.JWTSecret)
 	st := store.New(db)
 	svc := service.New(st, tm, providers, cfg.AccrualInterval, cfg.WorkerConcurrency)
 
