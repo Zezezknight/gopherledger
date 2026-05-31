@@ -32,6 +32,8 @@ const (
 	ErrCodeOrderExists        = "ORDER_EXISTS"
 	ErrCodeNEB                = "NOT_ENOUGH_BONUSES"
 	ErrCodeTooLargeBody       = "TOO_LARGE_BODY"
+	ErrCodeIsRequired         = "CODE_IS_REQUIRED"
+	ErrUnknownProvider        = "UNKNOWN_PROVIDER"
 )
 
 const maxBodySize = 1024
@@ -39,6 +41,8 @@ const maxBodySize = 1024
 type Provider interface {
 	RegisterUser(login, password string) (string, error)
 	LoginUser(login, password string) (string, error)
+	LoginUserWithOAuth(provider, code string) (string, error)
+	GetOAuthAuthURL(providerName string) (string, error)
 
 	CreateOrder(userID int64, number string) (*domain.Order, error)
 	GetUserOrders(userID int64) ([]domain.Order, error)
@@ -380,4 +384,39 @@ func (h *Handler) ExportStats(w http.ResponseWriter, r *http.Request) {
 	}
 
 	w.WriteHeader(http.StatusOK)
+}
+
+func (h *Handler) OAuthCallback(w http.ResponseWriter, r *http.Request) {
+	// Достаем имя провайдера из URL
+	provider := r.PathValue("provider")
+	code := r.URL.Query().Get("code")
+
+	if code == "" {
+		writeError(w, http.StatusBadRequest, ErrCodeIsRequired, "требуется код", nil)
+		return
+	}
+
+	// Передаем в сервис
+	token, err := h.svc.LoginUserWithOAuth(provider, code)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, ErrCodeInternalError, "ошибка сервера", err)
+		return
+	}
+
+	w.Header().Set("Authorization", token)
+	w.WriteHeader(http.StatusOK)
+}
+
+func (h *Handler) OAuthLogin(w http.ResponseWriter, r *http.Request) {
+	providerName := r.PathValue("provider")
+
+	// Просим сервис дать нам ссылку для этого провайдера
+	url, err := h.svc.GetOAuthAuthURL(providerName)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, ErrUnknownProvider, "неизвестный провайдер", err)
+		return
+	}
+
+	// Делаем автоматический редирект пользователя
+	http.Redirect(w, r, url, http.StatusTemporaryRedirect)
 }

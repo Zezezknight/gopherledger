@@ -59,9 +59,16 @@ func main() {
 		log.Fatal(err)
 	}
 
+	googleClientID := os.Getenv("GOOGLE_CLIENT_ID")
+	googleClientSecret := os.Getenv("GOOGLE_CLIENT_SECRET")
+
+	providers := map[string]auth.OAuthProvider{
+		"google": auth.NewGoogleProvider(googleClientID, googleClientSecret, "http://localhost:8080/api/user/callback/google"),
+	}
+
 	tm := auth.New(15*time.Minute, "secret-123")
 	st := store.New(db)
-	svc := service.New(st, tm, cfg.AccrualInterval, cfg.WorkerConcurrency)
+	svc := service.New(st, tm, providers, cfg.AccrualInterval, cfg.WorkerConcurrency)
 
 	var wg sync.WaitGroup
 

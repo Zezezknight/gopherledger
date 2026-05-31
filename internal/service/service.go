@@ -8,6 +8,9 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
+	"fmt"
+	"gopherledger/internal/auth"
 	"log"
 	"math/rand"
 	"strconv"
@@ -21,7 +24,10 @@ import (
 
 type Repository interface {
 	CreateUser(login, passwordHash string) (*domain.User, error)
+	CreateUserWithOAuth(login, provider, providerID string) (*domain.User, error)
 	GetUserByLogin(login string) (*domain.User, error)
+	GetUserIDByOAuth(provider, providerID string) (int64, error)
+	LinkOAuthIdentity(userID int64, provider, providerID string) error
 
 	CreateOrder(userID int64, number string) (*domain.Order, error)
 	GetUserOrders(userID int64) ([]domain.Order, error)
@@ -45,8 +51,10 @@ type TokenGenerator interface {
 // processingOrders хранит номера заказов, которые сейчас обрабатываются воркером.
 // Защитите конкурентный доступ к этому полю самостоятельно.
 type Service struct {
-	repo             Repository // замените на свой интерфейс в структуре
-	tg               TokenGenerator
+	repo           Repository // замените на свой интерфейс в структуре
+	tg             TokenGenerator
+	oauthProviders map[string]auth.OAuthProvider
+
 	ordersMu         sync.RWMutex
 	processingOrders map[string]bool
 
@@ -55,10 +63,12 @@ type Service struct {
 }
 
 // New создаёт Service.
-func New(repo Repository, tg TokenGenerator, accrualInterval int, workerConcurrency int) *Service {
+func New(repo Repository, tg TokenGenerator, oauthProviders map[string]auth.OAuthProvider, accrualInterval int, workerConcurrency int) *Service {
 	return &Service{
-		repo:              repo,
-		tg:                tg,
+		repo:           repo,
+		tg:             tg,
+		oauthProviders: oauthProviders,
+
 		processingOrders:  make(map[string]bool),
 		accrualInterval:   time.Duration(accrualInterval) * time.Second,
 		workerConcurrency: workerConcurrency,
@@ -104,6 +114,68 @@ func (s *Service) LoginUser(login, password string) (string, error) {
 	}
 	return token, nil
 }
+
+func (s *Service) LoginUserWithOAuth(providerName, code string) (string, error) {
+	// Ищем провайдера
+	provider, ok := s.oauthProviders[providerName]
+	if !ok {
+		return "", fmt.Errorf("неизвестный провайдер: %s", providerName)
+	}
+
+	// Получаем ID и email через провайдера
+	providerID, email, err := provider.ExchangeCode(code)
+	if err != nil {
+		return "", err
+	}
+
+	// Проверяем существования связи с провайдером
+	userID, err := s.repo.GetUserIDByOAuth(providerName, providerID)
+	if err == nil {
+		return s.tg.GenerateToken(userID)
+	}
+
+	if !errors.Is(err, domain.ErrUserNotFound) {
+		return "", fmt.Errorf("ошибка проверки oauth связи: %w", err)
+	}
+
+	// Проверим наличие пользователя по обычному входу
+	user, err := s.repo.GetUserByLogin(email)
+	if err == nil {
+		// Добавляем связь
+		err = s.repo.LinkOAuthIdentity(user.ID, providerName, providerID)
+		if err != nil {
+			return "", fmt.Errorf("ошибка добавления oauth связи: %w", err)
+		}
+		return s.tg.GenerateToken(user.ID)
+	}
+
+	if !errors.Is(err, domain.ErrUserNotFound) {
+		return "", fmt.Errorf("ошибка проверки существования пользователя: %w", err)
+	}
+
+	// Запускаем процесс "ленивой" регистрации
+	newUser, err := s.repo.CreateUserWithOAuth(email, providerName, providerID)
+	if err != nil {
+		return "", fmt.Errorf("ошибка создания пользователя с oauth: %w", err)
+	}
+
+	return s.tg.GenerateToken(newUser.ID)
+}
+
+// GetOAuthAuthURL находит провайдера и возвращает собранный URL для входа
+func (s *Service) GetOAuthAuthURL(providerName string) (string, error) {
+	// Ищем провайдера
+	provider, ok := s.oauthProviders[providerName]
+	if !ok {
+		return "", fmt.Errorf("неизвестный провайдер: %s", providerName)
+	}
+
+	// Вызываем метод генерации URL у конкретного провайдера
+	url := provider.AuthURL()
+
+	return url, nil
+}
+
 func hashPassword(password string) string {
 	hash := sha256.Sum256([]byte(password))
 	return hex.EncodeToString(hash[:])

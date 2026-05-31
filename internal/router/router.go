@@ -29,6 +29,8 @@ func New(h *handler.Handler, tv middleware.TokenValidator, logLevel string) http
 
 	mux.HandleFunc("POST /api/user/register", h.Register)
 	mux.HandleFunc("POST /api/user/login", h.Login)
+	mux.HandleFunc("GET /api/user/login/{provider}", h.OAuthLogin)
+	mux.HandleFunc("GET /api/user/callback/{provider}", h.OAuthCallback)
 
 	authMiddleware := middleware.Auth(tv)
 
