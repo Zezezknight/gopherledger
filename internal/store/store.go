@@ -72,7 +72,7 @@ func (s *Store) CreateUser(login, passwordHash string) (*domain.User, error) {
 // Возвращает domain.ErrUserNotFound если пользователь не найден.
 func (s *Store) GetUserByLogin(login string) (*domain.User, error) {
 	var user domain.User
-	query := `SELECT id, login, password FROM Users WHERE login = $1;`
+	query := `SELECT id, login, COALESCE(password, '') FROM Users WHERE login = $1;`
 
 	err := s.db.QueryRow(query, login).Scan(&user.ID, &user.Login, &user.PasswordHash)
 	if err != nil {
@@ -83,6 +83,77 @@ func (s *Store) GetUserByLogin(login string) (*domain.User, error) {
 	}
 
 	return &user, nil
+}
+
+func (s *Store) GetUserIDByOAuth(provider, providerID string) (int64, error) {
+	var userID int64
+
+	query := `SELECT user_id FROM User_identities WHERE provider = $1 AND provider_user_id = $2;`
+
+	err := s.db.QueryRow(query, provider, providerID).Scan(&userID)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return 0, domain.ErrUserNotFound
+		}
+		return 0, err
+	}
+
+	return userID, nil
+}
+
+func (s *Store) LinkOAuthIdentity(userID int64, provider, providerID string) error {
+	insertQuery := `INSERT INTO User_identities (user_id, provider, provider_user_id) VALUES ($1, $2, $3)`
+
+	_, err := s.db.Exec(insertQuery, userID, provider, providerID)
+	if err != nil {
+		return err
+	}
+
+	return nil
+}
+
+func (s *Store) CreateUserWithOAuth(login, provider, providerID string) (*domain.User, error) {
+	tx, err := s.db.Begin()
+	if err != nil {
+		return nil, fmt.Errorf("не удалось начать транзакцию: %w", err)
+	}
+	defer tx.Rollback()
+
+	var newID int64
+	userQuery := `INSERT INTO Users (login) VALUES ($1) RETURNING id;`
+	err = tx.QueryRow(userQuery, login).Scan(&newID)
+	if err != nil {
+		var pgErr *pgconn.PgError
+		if errors.As(err, &pgErr) {
+			switch pgErr.Code {
+			case "23505":
+				return nil, domain.ErrUserExists
+			}
+		}
+		return nil, fmt.Errorf("ошибка создания пользователя с oauth: %w", err)
+	}
+
+	balanceQuery := `INSERT INTO Balances (user_id, current, withdrawn) VALUES ($1, 0, 0);`
+	_, err = tx.Exec(balanceQuery, newID)
+	if err != nil {
+		return nil, fmt.Errorf("ошибка создания баланса пользователя: %w", err)
+	}
+
+	oauthQuery := `INSERT INTO User_identities (user_id, provider, provider_user_id) VALUES ($1, $2, $3)`
+	_, err = tx.Exec(oauthQuery, newID, provider, providerID)
+	if err != nil {
+		return nil, fmt.Errorf("ошибка привязки oauth идентичности: %w", err)
+	}
+
+	if err = tx.Commit(); err != nil {
+		return nil, fmt.Errorf("не удалось зафиксировать транзакцию: %w", err)
+	}
+
+	user := &domain.User{
+		ID:    newID,
+		Login: login,
+	}
+	return user, nil
 }
 
 // CreateOrder добавляет новый заказ для пользователя.
