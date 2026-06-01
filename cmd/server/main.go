@@ -20,6 +20,8 @@ import (
 	"gopherledger/internal/router"
 	"gopherledger/internal/service"
 	"gopherledger/internal/store"
+	"gopherledger/internal/store/kafka"
+	"gopherledger/internal/worker"
 	"log"
 	"net"
 	"net/http"
@@ -62,16 +64,29 @@ func main() {
 		"yandex": auth.NewYandexProvider(cfg.YandexClientID, cfg.YandexSecret, cfg.YandexRedirectURL),
 	}
 
+	kafkaConfig := kafka.Config{
+		Brokers:    cfg.KafkaBrokers,
+		OrderTopic: cfg.KafkaTopic,
+		GroupID:    cfg.KafkaGroupID,
+	}
+	orderProducer := kafka.NewOrderProducer(kafkaConfig)
+	orderConsumer := kafka.NewOrderConsumer(kafkaConfig)
+
+	defer orderProducer.Close()
+	defer orderConsumer.Close()
+
 	tm := auth.New(15*time.Minute, cfg.JWTSecret)
 	st := store.New(db)
-	svc := service.New(st, tm, providers, cfg.AccrualInterval, cfg.WorkerConcurrency)
+	svc := service.New(st, tm, providers, orderProducer)
+
+	orderWorker := worker.NewOrderWorker(orderConsumer, svc)
 
 	var wg sync.WaitGroup
 
 	wg.Add(1)
 	go func() {
 		defer wg.Done()
-		svc.StartAccrualWorker(ctx)
+		orderWorker.Run(ctx, cfg.WorkerConcurrency)
 	}()
 
 	h := handler.New(svc)
@@ -84,9 +99,9 @@ func main() {
 		MaxHeaderBytes: 1 << 20,
 	}
 	idleConnsClosed := make(chan struct{})
+	var once sync.Once
 
 	shutdown := func(reason string) {
-		var once sync.Once
 		once.Do(func() {
 			log.Printf("Завершаем работу: %s", reason)
 
@@ -98,9 +113,6 @@ func main() {
 			if err := s.Shutdown(shutdownCtx); err != nil {
 				log.Printf("Ошибка остановки сервера: %v", err)
 			}
-
-			wg.Wait()
-			log.Println("Воркеры завершили работу")
 			close(idleConnsClosed)
 		})
 	}
@@ -115,5 +127,8 @@ func main() {
 	}
 
 	<-idleConnsClosed
+
+	wg.Wait()
+	log.Println("Воркеры завершили работу")
 	log.Println("Сервер завершил работу")
 }
