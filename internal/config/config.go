@@ -6,6 +6,7 @@ import (
 	"os"
 	"slices"
 	"strconv"
+	"strings"
 
 	"github.com/joho/godotenv"
 )
@@ -17,7 +18,6 @@ type Config struct {
 	Host              string `env:"SERVER_HOST"`
 	Port              int    `env:"SERVER_PORT"`
 	Log               string `env:"LOG_LEVEL"`
-	AccrualInterval   int    `env:"ACCRUAL_INTERVAL"`
 	WorkerConcurrency int    `env:"WORKER_CONCURRENCY"`
 
 	GoogleClientID    string `env:"GOOGLE_CLIENT_ID"`
@@ -30,6 +30,10 @@ type Config struct {
 
 	DSN string `env:"DSN"`
 
+	KafkaBrokers []string `env:"KAFKA_BROKERS" envSeparator:","`
+	KafkaTopic   string   `env:"KAFKA_ORDER_TOPIC"`
+	KafkaGroupID string   `env:"KAFKA_GROUP_ID"`
+
 	JWTSecret string `json:"JWT_SECRET"`
 }
 
@@ -39,9 +43,6 @@ func (c *Config) Validate() error {
 	}
 	if !slices.Contains(logLevels, c.Log) {
 		return fmt.Errorf("неверный уровень логирования: %s", c.Log)
-	}
-	if c.AccrualInterval < 0 {
-		return fmt.Errorf("интервал не может быть отрицательным: %d", c.AccrualInterval)
 	}
 	if c.WorkerConcurrency <= 0 {
 		return fmt.Errorf("количество воркеров должно быть больше нуля: %d", c.WorkerConcurrency)
@@ -64,6 +65,9 @@ func (c *Config) Validate() error {
 	if c.YandexRedirectURL == "" {
 		return fmt.Errorf("строка для редиректа с Yandex не может быть пустой")
 	}
+	if c.KafkaTopic == "" || c.KafkaGroupID == "" || len(c.KafkaBrokers) == 0 {
+		return fmt.Errorf("настройки kafka не могут быть пустыми")
+	}
 	return nil
 }
 
@@ -78,15 +82,11 @@ func Load() (*Config, error) {
 	host := getEnv("SERVER_HOST", "0.0.0.0")
 	portStr := getEnv("SERVER_PORT", "8080")
 	logLevel := getEnv("LOG_LEVEL", "info")
+	brokers := getEnv("KAFKA_BROKERS", "localhost:9092")
 
 	portNum, err := strconv.Atoi(portStr)
 	if err != nil {
 		return nil, fmt.Errorf("порт должен быть числом: %s", portStr)
-	}
-
-	accrualIntervalNum, err := strconv.Atoi(getEnv("ACCRUAL_INTERVAL", "3"))
-	if err != nil {
-		return nil, fmt.Errorf("интервал должен быть числом")
 	}
 
 	workerConcurrencyNum, err := strconv.Atoi(getEnv("WORKER_CONCURRENCY", "5"))
@@ -98,7 +98,6 @@ func Load() (*Config, error) {
 		Host:              host,
 		Port:              portNum,
 		Log:               logLevel,
-		AccrualInterval:   accrualIntervalNum,
 		WorkerConcurrency: workerConcurrencyNum,
 		GoogleClientID:    os.Getenv("GOOGLE_CLIENT_ID"),
 		GoogleSecret:      os.Getenv("GOOGLE_CLIENT_SECRET"),
@@ -107,6 +106,9 @@ func Load() (*Config, error) {
 		YandexSecret:      os.Getenv("YANDEX_CLIENT_SECRET"),
 		YandexRedirectURL: os.Getenv("YANDEX_REDIRECT_URL"),
 		DSN:               os.Getenv("DSN"),
+		KafkaBrokers:      strings.Split(brokers, ","),
+		KafkaTopic:        os.Getenv("KAFKA_ORDER_TOPIC"),
+		KafkaGroupID:      os.Getenv("KAFKA_GROUP_ID"),
 		JWTSecret:         os.Getenv("JWT_SECRET"),
 	}
 

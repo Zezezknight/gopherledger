@@ -14,12 +14,9 @@ import (
 	"log"
 	"math/rand"
 	"strconv"
-	"sync"
 	"time"
 
 	"gopherledger/internal/domain"
-
-	"golang.org/x/sync/errgroup"
 )
 
 type Repository interface {
@@ -45,33 +42,29 @@ type TokenGenerator interface {
 	GenerateToken(userID int64) (string, error)
 }
 
+type OrderProducer interface {
+	PublishOrderCreated(ctx context.Context, orderNumber string) error
+}
+
 // Service реализует бизнес-логику приложения.
 // Замените поле repo в структуре на свой интерфейс.
 //
 // processingOrders хранит номера заказов, которые сейчас обрабатываются воркером.
 // Защитите конкурентный доступ к этому полю самостоятельно.
 type Service struct {
-	repo           Repository // замените на свой интерфейс в структуре
+	repo           Repository
 	tg             TokenGenerator
 	oauthProviders map[string]auth.OAuthProvider
-
-	ordersMu         sync.RWMutex
-	processingOrders map[string]bool
-
-	accrualInterval   time.Duration
-	workerConcurrency int
+	orderProducer  OrderProducer
 }
 
 // New создаёт Service.
-func New(repo Repository, tg TokenGenerator, oauthProviders map[string]auth.OAuthProvider, accrualInterval int, workerConcurrency int) *Service {
+func New(repo Repository, tg TokenGenerator, oauthProviders map[string]auth.OAuthProvider, orderProducer OrderProducer) *Service {
 	return &Service{
 		repo:           repo,
 		tg:             tg,
 		oauthProviders: oauthProviders,
-
-		processingOrders:  make(map[string]bool),
-		accrualInterval:   time.Duration(accrualInterval) * time.Second,
-		workerConcurrency: workerConcurrency,
+		orderProducer:  orderProducer,
 	}
 }
 
@@ -187,7 +180,16 @@ func (s *Service) CreateOrder(userID int64, number string) (*domain.Order, error
 		return nil, domain.ErrInvalidOrder
 	}
 	newOrder, err := s.repo.CreateOrder(userID, number)
-	return newOrder, err
+	if err != nil {
+		return nil, err
+	}
+
+	err = s.orderProducer.PublishOrderCreated(context.Background(), number)
+	if err != nil {
+		log.Printf("ошибка отправки заказа %s в Kafka: %v", newOrder.Number, err)
+	}
+
+	return newOrder, nil
 }
 
 // GetUserOrders возвращает все заказы пользователя.
@@ -251,86 +253,32 @@ func checksum(number int) int {
 	return luhn % 10
 }
 
-// ---------------------------------------------------------------------------
-// Воркер начислений
-//
-// StartAccrualWorker предоставлен. Реализуйте processAllPendingOrders
-// и processOrder самостоятельно.
-//
-// Это самая интересная часть проекта: конкурентная обработка заказов.
-// Подумайте, как защитить доступ к processingOrders из нескольких горутин.
-// ---------------------------------------------------------------------------
-
-// StartAccrualWorker запускает фоновый цикл, который каждые 3 секунды
-// передаёт необработанные заказы в processAllPendingOrders.
-// Останавливается при отмене ctx.
-func (s *Service) StartAccrualWorker(ctx context.Context) {
-	ticker := time.NewTicker(s.accrualInterval)
-	defer ticker.Stop()
-
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case <-ticker.C:
-			s.processAllPendingOrders(ctx)
-		}
-	}
-}
-
-// processAllPendingOrders получает заказы для обработки и запускает горутины.
-// Реализуйте самостоятельно.
-func (s *Service) processAllPendingOrders(ctx context.Context) {
-	// TODO: замените interface{} на свой интерфейс и раскомментируйте
-	orders, _ := s.repo.GetOrdersForProcessing()
-
-	g, gctx := errgroup.WithContext(ctx)
-	g.SetLimit(s.workerConcurrency)
-
-	// TODO: итерируйтесь по заказам, пропускайте те что уже в обработке,
-	// для остальных запускайте s.processOrder через g.Go
-	for _, order := range orders {
-		s.ordersMu.Lock()
-		num := order.Number
-		if s.processingOrders[num] {
-			s.ordersMu.Unlock()
-			continue
-		}
-		s.processingOrders[num] = true
-		s.repo.UpdateOrderStatus(num, domain.OrderStatusProcessing, 0)
-		s.ordersMu.Unlock()
-		g.Go(func() error {
-			s.processOrder(gctx, num)
-			return nil
-		})
-
+// ProcessOrderAsync обрабатывает один заказ
+func (s *Service) ProcessOrderAsync(ctx context.Context, number string) error {
+	if err := s.repo.UpdateOrderStatus(number, domain.OrderStatusProcessing, 0); err != nil {
+		return fmt.Errorf("ошибка обновления статуса на PROCESSING: %w", err)
 	}
 
-	if err := g.Wait(); err != nil {
-		log.Printf("воркер: ошибка группы: %v", err)
-	}
-}
-
-// processOrder обрабатывает один заказ. Реализуйте самостоятельно.
-// Используйте вспомогательные функции ниже для генерации случайных значений.
-func (s *Service) processOrder(ctx context.Context, number string) {
-	defer func() {
-		s.ordersMu.Lock()
-		delete(s.processingOrders, number)
-		s.ordersMu.Unlock()
-	}()
 	select {
 	case <-time.After(randomDelay()):
 	case <-ctx.Done():
-		return
+		return ctx.Err()
 	}
 
 	if isInvalid() {
-		_ = s.repo.UpdateOrderStatus(number, domain.OrderStatusInvalid, 0)
-		return
+		err := s.repo.UpdateOrderStatus(number, domain.OrderStatusInvalid, 0)
+		if err != nil {
+			return fmt.Errorf("ошибка обновления статуса на INVALID: %w", err)
+		}
+		return nil
 	}
 	accrual := randomAccrual()
-	_ = s.repo.UpdateOrderStatus(number, domain.OrderStatusProcessed, accrual)
+	err := s.repo.UpdateOrderStatus(number, domain.OrderStatusProcessed, accrual)
+	if err != nil {
+		return fmt.Errorf("ошибка обновления статуса на PROCESSED: %w", err)
+	}
+
+	return nil
 }
 
 // ---------------------------------------------------------------------------
