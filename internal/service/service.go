@@ -163,7 +163,7 @@ func (s *Service) LoginUserWithOAuth(providerName, code string) (string, error) 
 }
 
 // GetOAuthAuthURL находит провайдера и возвращает собранный URL для входа
-func (s *Service) GetOAuthAuthURL(providerName string) (string, error) {
+func (s *Service) GetOAuthAuthURL(providerName string, state string) (string, error) {
 	// Ищем провайдера
 	provider, ok := s.oauthProviders[providerName]
 	if !ok {
@@ -171,7 +171,7 @@ func (s *Service) GetOAuthAuthURL(providerName string) (string, error) {
 	}
 
 	// Вызываем метод генерации URL у конкретного провайдера
-	url := provider.AuthURL()
+	url := provider.AuthURL(state)
 
 	return url, nil
 }

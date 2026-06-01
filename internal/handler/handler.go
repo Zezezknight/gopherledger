@@ -7,6 +7,8 @@ package handler
 
 import (
 	"bufio"
+	"crypto/rand"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -34,6 +36,7 @@ const (
 	ErrCodeTooLargeBody       = "TOO_LARGE_BODY"
 	ErrCodeIsRequired         = "CODE_IS_REQUIRED"
 	ErrUnknownProvider        = "UNKNOWN_PROVIDER"
+	ErrSessionExpired         = "SESSION_EXPIRED"
 )
 
 const maxBodySize = 1024
@@ -42,7 +45,7 @@ type Provider interface {
 	RegisterUser(login, password string) (string, error)
 	LoginUser(login, password string) (string, error)
 	LoginUserWithOAuth(provider, code string) (string, error)
-	GetOAuthAuthURL(providerName string) (string, error)
+	GetOAuthAuthURL(providerName string, state string) (string, error)
 
 	CreateOrder(userID int64, number string) (*domain.Order, error)
 	GetUserOrders(userID int64) ([]domain.Order, error)
@@ -100,6 +103,19 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 	if err := json.NewEncoder(w).Encode(v); err != nil {
 		log.Printf("writeJSON: %v", err)
 	}
+}
+
+// generateState генерирует криптографически безопасную случайную строку заданной длины байт.
+func generateState(length int) (string, error) {
+	b := make([]byte, length)
+	// Read заполняет слайс b случайными байтами из системного генератора энтропии
+	_, err := rand.Read(b)
+	if err != nil {
+		return "", fmt.Errorf("ошибка генерации случайной строки: %w", err)
+	}
+
+	// Переводим байты в читаемую строку (шестнадцатеричный формат)
+	return hex.EncodeToString(b), nil
 }
 
 // ---------------------------------------------------------------------------
@@ -390,9 +406,32 @@ func (h *Handler) OAuthCallback(w http.ResponseWriter, r *http.Request) {
 	// Достаем имя провайдера из URL
 	provider := r.PathValue("provider")
 	code := r.URL.Query().Get("code")
+	stateFromURL := r.URL.Query().Get("state")
 
 	if code == "" {
 		writeError(w, http.StatusBadRequest, ErrCodeIsRequired, "требуется код", nil)
+		return
+	}
+
+	// Достаем оригинальный state из куки
+	stateCookie, err := r.Cookie("oauth_state")
+	if err != nil {
+		writeError(w, http.StatusBadRequest, ErrSessionExpired, "сессия авторизации истекла или отсутствует", err)
+		return
+	}
+
+	// Сразу затираем куку в браузере, чтобы сделать её одноразовой
+	http.SetCookie(w, &http.Cookie{
+		Name:     "oauth_state",
+		Value:    "",
+		Path:     "/",
+		MaxAge:   -1,
+		HttpOnly: true,
+	})
+
+	// Сверяем пришедший state с тем, что мы сохраняли
+	if stateFromURL == "" || stateFromURL != stateCookie.Value {
+		writeError(w, http.StatusBadRequest, ErrSessionExpired, "невалидное состояние", nil)
 		return
 	}
 
@@ -410,8 +449,26 @@ func (h *Handler) OAuthCallback(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) OAuthLogin(w http.ResponseWriter, r *http.Request) {
 	providerName := r.PathValue("provider")
 
+	// Генерируем строку состояния
+	state, err := generateState(16)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, ErrCodeInternalError, "ошибка сервера", err)
+		return
+	}
+
+	// Записываем его в куку пользователю
+	http.SetCookie(w, &http.Cookie{
+		Name:     "oauth_state",
+		Value:    state,
+		HttpOnly: true,
+		Secure:   r.TLS != nil,
+		Path:     "/",
+		MaxAge:   300,
+		SameSite: http.SameSiteLaxMode,
+	})
+
 	// Просим сервис дать нам ссылку для этого провайдера
-	url, err := h.svc.GetOAuthAuthURL(providerName)
+	url, err := h.svc.GetOAuthAuthURL(providerName, state)
 	if err != nil {
 		writeError(w, http.StatusBadRequest, ErrUnknownProvider, "неизвестный провайдер", err)
 		return

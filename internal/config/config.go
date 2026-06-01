@@ -24,6 +24,10 @@ type Config struct {
 	GoogleSecret      string `env:"GOOGLE_CLIENT_SECRET"`
 	GoogleRedirectURL string `env:"GOOGLE_REDIRECT_URL"`
 
+	YandexClientID    string `env:"YANDEX_CLIENT_ID"`
+	YandexSecret      string `env:"YANDEX_CLIENT_SECRET"`
+	YandexRedirectURL string `env:"YANDEX_REDIRECT_URL"`
+
 	DSN string `env:"DSN"`
 
 	JWTSecret string `json:"JWT_SECRET"`
@@ -53,6 +57,12 @@ func (c *Config) Validate() error {
 	}
 	if c.GoogleRedirectURL == "" {
 		return fmt.Errorf("строка для редиректа с Google не может быть пустой")
+	}
+	if c.YandexClientID == "" || c.YandexSecret == "" {
+		return fmt.Errorf("секреты для yandex oauth не могут быть пустыми")
+	}
+	if c.YandexRedirectURL == "" {
+		return fmt.Errorf("строка для редиректа с Yandex не может быть пустой")
 	}
 	return nil
 }
@@ -93,6 +103,9 @@ func Load() (*Config, error) {
 		GoogleClientID:    os.Getenv("GOOGLE_CLIENT_ID"),
 		GoogleSecret:      os.Getenv("GOOGLE_CLIENT_SECRET"),
 		GoogleRedirectURL: os.Getenv("GOOGLE_REDIRECT_URL"),
+		YandexClientID:    os.Getenv("YANDEX_CLIENT_ID"),
+		YandexSecret:      os.Getenv("YANDEX_CLIENT_SECRET"),
+		YandexRedirectURL: os.Getenv("YANDEX_REDIRECT_URL"),
 		DSN:               os.Getenv("DSN"),
 		JWTSecret:         os.Getenv("JWT_SECRET"),
 	}

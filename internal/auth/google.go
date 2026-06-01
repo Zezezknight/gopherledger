@@ -62,7 +62,6 @@ func (g *GoogleProvider) ExchangeCode(code string) (string, string, error) {
 	return data.ID, data.Email, nil
 }
 
-func (g *GoogleProvider) AuthURL() string {
-	state := "random_state_string"
+func (g *GoogleProvider) AuthURL(state string) string {
 	return g.config.AuthCodeURL(state)
 }
