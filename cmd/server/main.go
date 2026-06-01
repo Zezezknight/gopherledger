@@ -59,6 +59,7 @@ func main() {
 
 	providers := map[string]auth.OAuthProvider{
 		"google": auth.NewGoogleProvider(cfg.GoogleClientID, cfg.GoogleSecret, cfg.GoogleRedirectURL),
+		"yandex": auth.NewYandexProvider(cfg.YandexClientID, cfg.YandexSecret, cfg.YandexRedirectURL),
 	}
 
 	tm := auth.New(15*time.Minute, cfg.JWTSecret)
