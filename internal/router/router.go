@@ -1,5 +1,4 @@
 // Пакет router собирает маршруты и middleware в единый HTTP-обработчик.
-// Реализуйте этот пакет самостоятельно.
 package router
 
 import (
@@ -13,8 +12,10 @@ import (
 //
 // Публичные маршруты (без авторизации):
 //
-//	POST /api/user/register
-//	POST /api/user/login
+//		POST /api/user/register
+//		POST /api/user/login
+//	 GET /api/user/login/{provider}
+//	 GET /api/user/callback/{provider}
 //
 // Защищённые маршруты (требуют токен):
 //

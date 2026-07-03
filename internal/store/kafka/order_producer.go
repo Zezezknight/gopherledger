@@ -1,4 +1,3 @@
-// internal/store/kafka/producer.go
 package kafka
 
 import (

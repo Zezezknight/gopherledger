@@ -1,7 +1,4 @@
 // Пакет service содержит бизнес-логику приложения.
-//
-// Взаимодействие с хранилищем осуществляется через интерфейс.
-// Определите этот интерфейс здесь, по месту использования.
 package service
 
 import (
@@ -19,6 +16,7 @@ import (
 	"gopherledger/internal/domain"
 )
 
+// Repository определяет поведение любой структуры для общения с хранилищем
 type Repository interface {
 	CreateUser(login, passwordHash string) (*domain.User, error)
 	CreateUserWithOAuth(login, provider, providerID string) (*domain.User, error)
@@ -38,19 +36,17 @@ type Repository interface {
 	GetStats() (domain.Stats, error)
 }
 
+// TokenGenerator представляет поведение любой структуры для генерации токена
 type TokenGenerator interface {
 	GenerateToken(userID int64) (string, error)
 }
 
+// OrderProducer представляет поведение любой структуры для отправки заказа в очередь
 type OrderProducer interface {
 	PublishOrderCreated(ctx context.Context, orderNumber string) error
 }
 
 // Service реализует бизнес-логику приложения.
-// Замените поле repo в структуре на свой интерфейс.
-//
-// processingOrders хранит номера заказов, которые сейчас обрабатываются воркером.
-// Защитите конкурентный доступ к этому полю самостоятельно.
 type Service struct {
 	repo           Repository
 	tg             TokenGenerator
@@ -68,12 +64,7 @@ func New(repo Repository, tg TokenGenerator, oauthProviders map[string]auth.OAut
 	}
 }
 
-// ---------------------------------------------------------------------------
-// Методы бизнес-логики - реализуйте самостоятельно
-// ---------------------------------------------------------------------------
-
 // RegisterUser регистрирует нового пользователя и возвращает токен аутентификации.
-// Хешируйте пароль перед сохранением с помощью crypto/sha256.
 func (s *Service) RegisterUser(login, password string) (string, error) {
 	passwordHash := hashPassword(password)
 
@@ -108,6 +99,7 @@ func (s *Service) LoginUser(login, password string) (string, error) {
 	return token, nil
 }
 
+// LoginUserWithOAuth проверяет существование пользователя по коду OAuth и возвращает токен аутентификации.
 func (s *Service) LoginUserWithOAuth(providerName, code string) (string, error) {
 	// Ищем провайдера
 	provider, ok := s.oauthProviders[providerName]
@@ -155,7 +147,7 @@ func (s *Service) LoginUserWithOAuth(providerName, code string) (string, error) 
 	return s.tg.GenerateToken(newUser.ID)
 }
 
-// GetOAuthAuthURL находит провайдера и возвращает собранный URL для входа
+// GetOAuthAuthURL находит провайдера и возвращает собранный URL для входа.
 func (s *Service) GetOAuthAuthURL(providerName string, state string) (string, error) {
 	// Ищем провайдера
 	provider, ok := s.oauthProviders[providerName]
@@ -169,6 +161,7 @@ func (s *Service) GetOAuthAuthURL(providerName string, state string) (string, er
 	return url, nil
 }
 
+// hashPassword хеширует пароль
 func hashPassword(password string) string {
 	hash := sha256.Sum256([]byte(password))
 	return hex.EncodeToString(hash[:])
@@ -226,7 +219,6 @@ func (s *Service) GetServiceStats() (domain.Stats, error) {
 }
 
 // validateLuhn проверяет контрольную сумму номера заказа по алгоритму Луна.
-// Вызывается при загрузке заказа и при списании баллов.
 func validateLuhn(number string) bool {
 	ordNumber, err := strconv.Atoi(number)
 	if err != nil {
@@ -234,6 +226,8 @@ func validateLuhn(number string) bool {
 	}
 	return (ordNumber%10+checksum(ordNumber/10))%10 == 0
 }
+
+// checksum вспомогательная функция для алгоритма Луна.
 func checksum(number int) int {
 	var luhn int
 
@@ -280,10 +274,6 @@ func (s *Service) ProcessOrderAsync(ctx context.Context, number string) error {
 
 	return nil
 }
-
-// ---------------------------------------------------------------------------
-// Вспомогательные функции - предоставлены
-// ---------------------------------------------------------------------------
 
 // randomAccrual возвращает случайное начисление от 10 до 500 баллов.
 func randomAccrual() float64 {

@@ -1,3 +1,4 @@
+// Здесь представлены тесты HTTP-обработчика
 package handler
 
 import (
@@ -15,24 +16,6 @@ import (
 
 	"github.com/stretchr/testify/assert"
 )
-
-// Напишите тесты для HTTP-обработчиков.
-//
-// Используйте пакет net/http/httptest:
-// https://pkg.go.dev/net/http/httptest
-//
-// Для тестирования без реального сервиса реализуйте fakeService,
-// который реализует локальный интерфейс service.
-//
-// Покройте тестами минимум:
-//   - Register: успех, дублирование логина, пустые поля
-//   - Login: успех, неверные данные
-//   - CreateOrder: успех, неверный номер Луна, конфликты
-//   - GetOrders: с заказами, без заказов
-//   - GetBalance: успех
-//   - Withdraw: успех, нехватка баллов
-//   - GetWithdrawals: с записями, без записей
-//   - ExportStats: успех, проверьте что файл создан на диске
 
 func TestMain(m *testing.M) {
 	log.SetOutput(io.Discard)

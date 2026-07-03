@@ -1,10 +1,4 @@
 // Пакет auth отвечает за генерацию и проверку токенов аутентификации.
-// Токен - это случайная уникальная строка (например, UUID или hex-строка),
-// которая однозначно связана с конкретным пользователем.
-//
-// Внутри пакета нужно хранить соответствие токен -> userID.
-// Используйте для этого map с защитой от конкурентного доступа.
-// Реализуйте этот пакет самостоятельно.
 package auth
 
 import (
@@ -20,16 +14,19 @@ var (
 	ErrInvalidToken = errors.New("недействительный токен")
 )
 
+// Claims представляет структуру JWT токена.
 type Claims struct {
 	UserID int64 `json:"user_id"`
 	jwt.RegisteredClaims
 }
 
+// TokenManager генерирует токены с заданным TTL и валидирует по secret.
 type TokenManager struct {
 	ttl    time.Duration
 	secret string
 }
 
+// New создает новый TokenManager.
 func New(ttl time.Duration, secret string) *TokenManager {
 	return &TokenManager{
 		ttl:    ttl,
@@ -37,8 +34,7 @@ func New(ttl time.Duration, secret string) *TokenManager {
 	}
 }
 
-// GenerateToken создаёт новый токен для пользователя с указанным ID
-// и сохраняет связь токен -> userID внутри пакета.
+// GenerateToken генерирует новый JWT токен.
 func (tm *TokenManager) GenerateToken(userID int64) (string, error) {
 	expirationTime := time.Now().Add(tm.ttl)
 
@@ -55,7 +51,6 @@ func (tm *TokenManager) GenerateToken(userID int64) (string, error) {
 }
 
 // ValidateToken проверяет токен и возвращает ID пользователя.
-// Возвращает ErrInvalidToken если токен не найден.
 func (tm *TokenManager) ValidateToken(tokenString string) (int64, error) {
 	token, err := jwt.ParseWithClaims(tokenString, &Claims{}, func(token *jwt.Token) (any, error) {
 		if _, ok := token.Method.(*jwt.SigningMethodHMAC); !ok {

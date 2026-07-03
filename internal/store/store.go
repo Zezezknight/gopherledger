@@ -1,6 +1,4 @@
-// Пакет store реализует хранилище данных в памяти.
-// Используйте отдельные мьютексы для независимых групп данных.
-// Реализуйте этот пакет самостоятельно.
+// Пакет store реализует доступ к хранилищу данных в БД
 package store
 
 import (
@@ -14,13 +12,12 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 )
 
-// Store хранит все данные приложения в памяти.
-// Добавьте средства защиты конкурентного доступа самостоятельно.
+// Store хранит подключение к БД
 type Store struct {
 	db *sql.DB
 }
 
-// New создаёт и возвращает новое пустое хранилище.
+// New создаёт Store
 func New(db *sql.DB) *Store {
 	return &Store{
 		db: db,
@@ -85,6 +82,7 @@ func (s *Store) GetUserByLogin(login string) (*domain.User, error) {
 	return &user, nil
 }
 
+// GetUserIDByOAuth возвращает пользователя по данным провайдера
 func (s *Store) GetUserIDByOAuth(provider, providerID string) (int64, error) {
 	var userID int64
 
@@ -101,6 +99,7 @@ func (s *Store) GetUserIDByOAuth(provider, providerID string) (int64, error) {
 	return userID, nil
 }
 
+// LinkOAuthIdentity создает связь пользователя со сторонним сервисом аутентификации
 func (s *Store) LinkOAuthIdentity(userID int64, provider, providerID string) error {
 	insertQuery := `INSERT INTO User_identities (user_id, provider, provider_user_id) VALUES ($1, $2, $3)`
 
@@ -112,6 +111,7 @@ func (s *Store) LinkOAuthIdentity(userID int64, provider, providerID string) err
 	return nil
 }
 
+// CreateUserWithOAuth создает нового пользователя со сторонним сервисом аутентификации
 func (s *Store) CreateUserWithOAuth(login, provider, providerID string) (*domain.User, error) {
 	tx, err := s.db.Begin()
 	if err != nil {
@@ -327,7 +327,6 @@ func (s *Store) GetBalance(userID int64) (domain.Balance, error) {
 
 // Withdraw списывает сумму с баланса и записывает операцию.
 // Возвращает domain.ErrInsufficientFunds если баланса не хватает.
-// Обе операции должны быть атомарны: либо обе успешны, либо ни одна.
 func (s *Store) Withdraw(userID int64, orderNumber string, sum float64) error {
 	tx, err := s.db.Begin()
 	if err != nil {
@@ -429,7 +428,7 @@ func (s *Store) GetStats() (domain.Stats, error) {
 		&stats.TotalUsers,
 		&stats.TotalAccrual,
 		&stats.TotalWithdrawn,
-		&rawJSON, // Читаем байты сюда
+		&rawJSON,
 	)
 	if err != nil {
 		return domain.Stats{}, fmt.Errorf("ошибка сбора статистики из БД: %w", err)

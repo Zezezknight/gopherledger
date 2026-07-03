@@ -14,7 +14,7 @@ import (
 //go:embed migrations/*.sql
 var migrationsFS embed.FS
 
-// New создает настроенный пул соединений с базой данных
+// New создает настроенный пул соединений с базой данных.
 func New(dsn string) (*sql.DB, error) {
 	db, err := sql.Open("pgx", dsn)
 	if err != nil {
@@ -32,7 +32,7 @@ func New(dsn string) (*sql.DB, error) {
 	return db, nil
 }
 
-// RunMigrations запускает миграции через Goose
+// RunMigrations запускает миграции через Goose.
 func RunMigrations(db *sql.DB) error {
 	if err := goose.SetDialect("postgres"); err != nil {
 		return fmt.Errorf("ошибка установки диалекта: %w", err)

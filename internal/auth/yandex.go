@@ -11,10 +11,12 @@ import (
 	"golang.org/x/oauth2/yandex"
 )
 
+// YandexProvider представляет провайдер для аутентификации через Yandex.
 type YandexProvider struct {
 	config *oauth2.Config
 }
 
+// NewYandexProvider создает новый YandexProvider.
 func NewYandexProvider(clientID, clientSecret, redirectURL string) *YandexProvider {
 	return &YandexProvider{
 		config: &oauth2.Config{
@@ -27,6 +29,7 @@ func NewYandexProvider(clientID, clientSecret, redirectURL string) *YandexProvid
 	}
 }
 
+// ExchangeCode обменивает код и возвращает ID и email пользователя в Google.
 func (y *YandexProvider) ExchangeCode(code string) (string, string, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
@@ -62,6 +65,7 @@ func (y *YandexProvider) ExchangeCode(code string) (string, string, error) {
 	return data.ID, data.Email, nil
 }
 
+// AuthURL генерирует URL для аутентификации с необходимым state.
 func (y *YandexProvider) AuthURL(state string) string {
 	return y.config.AuthCodeURL(state)
 }

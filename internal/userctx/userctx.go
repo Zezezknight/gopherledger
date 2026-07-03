@@ -1,3 +1,4 @@
+// Пакет userctx обеспечивает работу с контекстом пользователя
 package userctx
 
 import "context"
@@ -6,10 +7,7 @@ type contextKey string
 
 const CtxKeyUserID contextKey = "userID"
 
-// ---------------------------------------------------------------------------
-// Вспомогательная функция для работы с контекстом - предоставлена
-// ---------------------------------------------------------------------------
-
+// WithUserID создает новый контекст, хранящий ID пользователя
 func WithUserID(ctx context.Context, userID int64) context.Context {
 	return context.WithValue(ctx, CtxKeyUserID, userID)
 }

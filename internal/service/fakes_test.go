@@ -1,37 +1,32 @@
 package service
 
 import (
+	"context"
 	"gopherledger/internal/domain"
 	"sort"
 	"time"
 )
 
+// fakeService представляет реализацию фейкового репозитория для тестирования
 type fakeStore struct {
-	users map[int64]*domain.User
-
-	// usersByLogin хранит пользователей по логину - для быстрого поиска при авторизации
+	users        map[int64]*domain.User
 	usersByLogin map[string]*domain.User
+	orders       map[string]*domain.Order
+	balances     map[int64]*domain.Balance
+	withdrawals  map[int64][]*domain.Withdrawal
+	nextID       int64
 
-	// orders хранит заказы по номеру заказа
-	orders map[string]*domain.Order
-
-	// balances хранит текущий баланс каждого пользователя по его ID
-	balances map[int64]*domain.Balance
-
-	// withdrawals хранит историю списаний для каждого пользователя по его ID
-	withdrawals map[int64][]*domain.Withdrawal
-
-	// nextID используется для генерации уникальных числовых ID
-	nextID int64
+	oauthIdentities map[string]int64
 }
 
-func NewFakeStore() *fakeStore {
+func newFakeStore() *fakeStore {
 	return &fakeStore{
-		users:        make(map[int64]*domain.User),
-		usersByLogin: make(map[string]*domain.User),
-		orders:       make(map[string]*domain.Order),
-		balances:     make(map[int64]*domain.Balance),
-		withdrawals:  make(map[int64][]*domain.Withdrawal),
+		users:           make(map[int64]*domain.User),
+		usersByLogin:    make(map[string]*domain.User),
+		orders:          make(map[string]*domain.Order),
+		balances:        make(map[int64]*domain.Balance),
+		withdrawals:     make(map[int64][]*domain.Withdrawal),
+		oauthIdentities: make(map[string]int64),
 	}
 }
 
@@ -192,4 +187,74 @@ func (s *fakeStore) GetStats() (domain.Stats, error) {
 	}
 
 	return stats, nil
+}
+
+// Вспомогательная функция для генерации уникального составного ключа мапы
+func makeOAuthKey(provider, providerID string) string {
+	return provider + ":" + providerID
+}
+
+func (s *fakeStore) GetUserIDByOAuth(provider, providerID string) (int64, error) {
+	key := makeOAuthKey(provider, providerID)
+	userID, ok := s.oauthIdentities[key]
+	if !ok {
+		return 0, domain.ErrUserNotFound
+	}
+	return userID, nil
+}
+
+func (s *fakeStore) LinkOAuthIdentity(userID int64, provider, providerID string) error {
+	if _, exists := s.users[userID]; !exists {
+		return domain.ErrUserNotFound
+	}
+
+	key := makeOAuthKey(provider, providerID)
+	if _, exists := s.oauthIdentities[key]; exists {
+		return domain.ErrUserExists
+	}
+
+	s.oauthIdentities[key] = userID
+	return nil
+}
+
+func (s *fakeStore) CreateUserWithOAuth(login, provider, providerID string) (*domain.User, error) {
+	key := makeOAuthKey(provider, providerID)
+	if _, exists := s.oauthIdentities[key]; exists {
+		return nil, domain.ErrUserExists
+	}
+	if _, exists := s.usersByLogin[login]; exists {
+		return nil, domain.ErrUserExists
+	}
+
+	s.nextID++
+
+	newUser := &domain.User{
+		ID:           s.nextID,
+		Login:        login,
+		PasswordHash: "",
+	}
+
+	s.users[newUser.ID] = newUser
+	s.usersByLogin[newUser.Login] = newUser
+
+	s.balances[newUser.ID] = &domain.Balance{}
+	s.withdrawals[newUser.ID] = make([]*domain.Withdrawal, 0)
+
+	s.oauthIdentities[key] = newUser.ID
+
+	return newUser, nil
+}
+
+// Пустая заглушка для интерфейса TokenGenerator.
+type stubTokenGenerator struct{}
+
+func (s stubTokenGenerator) GenerateToken(userID int64) (string, error) {
+	return "fake-token", nil
+}
+
+// Пустая заглушка для интерфейса OrderProducer
+type stubOrderProducer struct{}
+
+func (s stubOrderProducer) PublishOrderCreated(ctx context.Context, orderNumber string) error {
+	return nil // Просто «проглатываем» вызов
 }

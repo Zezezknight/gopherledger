@@ -1,24 +1,14 @@
+// Здесь представлены тесты для сервиса с бизнес-логикой.
 package service
 
 import (
+	"gopherledger/internal/auth"
 	"gopherledger/internal/domain"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/assert"
 )
-
-// Напишите тесты для бизнес-логики.
-//
-// Для тестирования без реального хранилища реализуйте fakeStore -
-// структуру, которая реализует интерфейс, определённый вами в пакете service.
-// (domain.Repository в проекте отсутствует - интерфейс определяете вы сами)
-//
-// Покройте тестами минимум:
-//   - RegisterUser: успех, повторная регистрация
-//   - LoginUser: успех, неверный пароль, несуществующий пользователь
-//   - CreateOrder: успех, неверный номер Луна, повторная загрузка тем же пользователем, другим пользователем
-//   - Withdraw: успех, нехватка баллов, неверный номер Луна
 
 func TestService_RegisterUser(t *testing.T) {
 	testCases := []struct {
@@ -48,9 +38,12 @@ func TestService_RegisterUser(t *testing.T) {
 
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
-			store := NewFakeStore()
+			store := newFakeStore()
 			tc.prepare(store)
-			svc := New(store, 3, 5)
+
+			providers := make(map[string]auth.OAuthProvider)
+
+			svc := New(store, stubTokenGenerator{}, providers, stubOrderProducer{})
 
 			_, err := svc.RegisterUser(tc.login, tc.password)
 
@@ -104,9 +97,11 @@ func TestService_LoginUser(t *testing.T) {
 
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
-			store := NewFakeStore()
+			store := newFakeStore()
 			tc.prepare(store)
-			svc := New(store, 3, 5)
+			providers := make(map[string]auth.OAuthProvider)
+
+			svc := New(store, stubTokenGenerator{}, providers, stubOrderProducer{})
 
 			_, err := svc.LoginUser(tc.login, tc.password)
 
@@ -159,9 +154,11 @@ func TestService_CreateOrder(t *testing.T) {
 
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
-			store := NewFakeStore()
+			store := newFakeStore()
 			tc.prepare(store)
-			svc := New(store, 3, 5)
+			providers := make(map[string]auth.OAuthProvider)
+
+			svc := New(store, stubTokenGenerator{}, providers, stubOrderProducer{})
 
 			_, err := svc.CreateOrder(tc.userID, tc.number)
 
@@ -211,9 +208,11 @@ func TestService_Withdraw(t *testing.T) {
 
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
-			store := NewFakeStore()
+			store := newFakeStore()
 			tc.prepare(store)
-			svc := New(store, 3, 5)
+			providers := make(map[string]auth.OAuthProvider)
+
+			svc := New(store, stubTokenGenerator{}, providers, stubOrderProducer{})
 
 			err := svc.Withdraw(tc.userID, tc.number, tc.sum)
 
@@ -251,9 +250,11 @@ func TestService_GetUserOrders(t *testing.T) {
 
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
-			store := NewFakeStore()
+			store := newFakeStore()
 			tc.prepare(store)
-			svc := New(store, 3, 5)
+			providers := make(map[string]auth.OAuthProvider)
+
+			svc := New(store, stubTokenGenerator{}, providers, stubOrderProducer{})
 
 			orders, err := svc.GetUserOrders(tc.userID)
 
@@ -295,9 +296,11 @@ func TestService_GetBalance(t *testing.T) {
 
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
-			store := NewFakeStore()
+			store := newFakeStore()
 			tc.prepare(store)
-			svc := New(store, 3, 5)
+			providers := make(map[string]auth.OAuthProvider)
+
+			svc := New(store, stubTokenGenerator{}, providers, stubOrderProducer{})
 
 			balance, err := svc.GetBalance(tc.userID)
 
@@ -343,9 +346,11 @@ func TestService_GetWithdrawals(t *testing.T) {
 
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
-			store := NewFakeStore()
+			store := newFakeStore()
 			tc.prepare(store)
-			svc := New(store, 3, 5)
+			providers := make(map[string]auth.OAuthProvider)
+
+			svc := New(store, stubTokenGenerator{}, providers, stubOrderProducer{})
 
 			withdrawals, err := svc.GetWithdrawals(tc.userID)
 
@@ -374,9 +379,11 @@ func TestService_GetServiceStats(t *testing.T) {
 
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
-			store := NewFakeStore()
+			store := newFakeStore()
 			tc.prepare(store)
-			svc := New(store, 3, 5)
+			providers := make(map[string]auth.OAuthProvider)
+
+			svc := New(store, stubTokenGenerator{}, providers, stubOrderProducer{})
 
 			stats, err := svc.GetServiceStats()
 

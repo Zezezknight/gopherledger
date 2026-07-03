@@ -11,10 +11,12 @@ import (
 	"golang.org/x/oauth2/google"
 )
 
+// GoogleProvider представляет провайдер для аутентификации через Google.
 type GoogleProvider struct {
 	config *oauth2.Config
 }
 
+// NewGoogleProvider создает новый GoogleProvider.
 func NewGoogleProvider(clientID, clientSecret, redirectURL string) *GoogleProvider {
 	return &GoogleProvider{
 		config: &oauth2.Config{
@@ -27,6 +29,7 @@ func NewGoogleProvider(clientID, clientSecret, redirectURL string) *GoogleProvid
 	}
 }
 
+// ExchangeCode обменивает код и возвращает ID и email пользователя в Google.
 func (g *GoogleProvider) ExchangeCode(code string) (string, string, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
@@ -62,6 +65,7 @@ func (g *GoogleProvider) ExchangeCode(code string) (string, string, error) {
 	return data.ID, data.Email, nil
 }
 
+// AuthURL генерирует URL для аутентификации с необходимым state.
 func (g *GoogleProvider) AuthURL(state string) string {
 	return g.config.AuthCodeURL(state)
 }

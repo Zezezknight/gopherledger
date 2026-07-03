@@ -1,8 +1,4 @@
 // Пакет handler содержит HTTP-обработчики.
-//
-// Взаимодействие с бизнес-логикой осуществляется через интерфейс.
-// Определите этот интерфейс здесь, по месту использования.
-// Реализуйте все обработчики самостоятельно.
 package handler
 
 import (
@@ -23,6 +19,7 @@ import (
 	"time"
 )
 
+// Константы кодов ошибок
 const (
 	ErrCodeInvalidJSON        = "INVALID_JSON"
 	ErrCodeInvalidData        = "INVALID_DATA"
@@ -39,8 +36,10 @@ const (
 	ErrSessionExpired         = "SESSION_EXPIRED"
 )
 
+// Максимальный размер тела запроса в байтах
 const maxBodySize = 1024
 
+// Provider определяет поведение любого сервиса для работы с бизнес-логикой
 type Provider interface {
 	RegisterUser(login, password string) (string, error)
 	LoginUser(login, password string) (string, error)
@@ -58,7 +57,6 @@ type Provider interface {
 }
 
 // Handler хранит зависимость от бизнес-логики.
-// Замените interface{} на свой интерфейс.
 type Handler struct {
 	svc Provider
 }
@@ -68,13 +66,7 @@ func New(svc Provider) *Handler {
 	return &Handler{svc: svc}
 }
 
-// ---------------------------------------------------------------------------
-// Вспомогательные функции для ответов - предоставлены
-// ---------------------------------------------------------------------------
-
 // writeError записывает JSON-ответ с ошибкой.
-// Клиент видит только userMsg. Внутренние детали пишутся только в лог.
-// Прочитайте ТЗ и создайте структуру тела ответа самостоятельно.
 func writeError(w http.ResponseWriter, status int, code, userMsg string, internalErr error) {
 	if internalErr != nil {
 		log.Printf("ошибка code=%s status=%d: %v", code, status, internalErr)
@@ -118,13 +110,13 @@ func generateState(length int) (string, error) {
 	return hex.EncodeToString(b), nil
 }
 
-// ---------------------------------------------------------------------------
-// Обработчики - реализуйте самостоятельно
-// ---------------------------------------------------------------------------
+// userReq определяет формат запроса на регистрацию и аутентификацию пользователя.
 type userReq struct {
 	Login    string `json:"login"`
 	Password string `json:"password"`
 }
+
+// withdrawReq определяет формат запроса на списание бонусов.
 type withdrawReq struct {
 	Order string  `json:"order"`
 	Sum   float64 `json:"sum"`
@@ -350,17 +342,7 @@ func (h *Handler) GetWithdrawals(w http.ResponseWriter, r *http.Request) {
 }
 
 // ExportStats обрабатывает POST /api/stats/export.
-// Собирает статистику системы и записывает её в текстовый файл stats.txt
-// в корне проекта. Возвращает 200 OK при успехе.
-//
-// Файл должен содержать:
-//   - общее число зарегистрированных пользователей
-//   - общее число заказов и их распределение по статусам
-//   - суммарное количество начисленных баллов
-//   - суммарное количество списанных баллов
-//   - время генерации отчёта
-//
-// Для работы с файлами используйте пакет os (неделя 8).
+// Собирает статистику системы и записывает её в текстовый файл stats.txt.
 func (h *Handler) ExportStats(w http.ResponseWriter, r *http.Request) {
 	stats, _ := h.svc.GetServiceStats()
 
@@ -402,6 +384,7 @@ func (h *Handler) ExportStats(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusOK)
 }
 
+// OAuthCallback обрабатывает GET /api/user/callback/{provider}.
 func (h *Handler) OAuthCallback(w http.ResponseWriter, r *http.Request) {
 	// Достаем имя провайдера из URL
 	provider := r.PathValue("provider")
@@ -446,6 +429,7 @@ func (h *Handler) OAuthCallback(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusOK)
 }
 
+// OAuthLogin обрабатывает GET /api/user/login/{provider}.
 func (h *Handler) OAuthLogin(w http.ResponseWriter, r *http.Request) {
 	providerName := r.PathValue("provider")
 

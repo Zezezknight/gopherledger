@@ -24,7 +24,7 @@ func NewOrderConsumer(cfg Config) *OrderConsumer {
 	}
 }
 
-// FetchMessage читает сообщение из Kafka, но НЕ коммитит его автоматически.
+// FetchMessage читает сообщение из Kafka, но не коммитит его автоматически.
 // Это позволяет нам реализовать паттерн At-Least-Once (сначала обработай, потом подтверди).
 func (c *OrderConsumer) FetchMessage(ctx context.Context) (kafka.Message, error) {
 	msg, err := c.reader.FetchMessage(ctx)
